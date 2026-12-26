@@ -35,11 +35,16 @@ body.sine #gas.on,body.sine #brk.on{background:#ffffff28;color:#fffc}
 body.sine #ayar{display:none}
 #flash{position:fixed;inset:0;background:#dfe8ff;opacity:0;pointer-events:none}
 #wx button.on,#times button.on{background:#fff;color:#06304a;border-color:#fff}
+#dirBtn.on{background:#fff;color:#06304a;border-color:#fff}
+#dirBadge{display:none;position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);padding:6px 14px;border-radius:20px;background:#06304acc;border:1px solid #fff5;font-size:12px;letter-spacing:.3px;pointer-events:none;z-index:3;text-shadow:0 1px 3px #0008}
+#dirBadge.on{display:block}
+body.sine #dirBadge{display:none}
 </style></head><body>
 <button id="ayar" aria-label="Ayarlar">⚙️</button><div id="menu"><div><b>Oyun durdu · Yön kontrolü</b><button id="mJoy">🕹️ Yön çubuğu</button><button id="mWheel">📱 Direksiyon (telefonu yatır)</button><small id="mMsg"></small><small>Grafik kalitesi</small><span style="display:flex;gap:6px"><button data-k="dusuk" style="flex:1">Düşük</button><button data-k="orta" style="flex:1">Orta</button><button data-k="yuksek" style="flex:1">Yüksek</button></span><button id="mGo">▶ Devam et</button></div></div>
 <div id="hud"><div id="spd">0</div>km/sa<div id="info"></div></div>
-<div id="tools"><button id="snd">Ses: açık</button><button id="view">Kamera</button><button id="char">Karakter: Erkek</button><button id="yolcu">Yolcu: yok</button></div>
+<div id="tools"><button id="snd">Ses: açık</button><button id="view">Kamera</button><button id="dirBtn">Yönetmen</button><button id="char">Karakter: Erkek</button><button id="yolcu">Yolcu: yok</button></div>
 <div id="times"><button data-v="sabah">Sabah</button><button data-v="ogle" class="on">Öğle</button><button data-v="aksam">Günbatımı</button><button data-v="gece">Gece</button></div>
+<div id="dirBadge">🎬 Yönetmen Kamerası</div>
 <div id="flash"></div><div id="wx"><button data-w="normal" class="on">Normal</button><button data-w="yagmur">Yağmurlu</button><button data-w="kar">Karlı</button><button data-w="firtina">Fırtınalı</button><button data-w="dalga">Büyük dalga</button></div>
 <button id="isl">İn</button><div id="joy"><div id="knob"></div></div><button class="p" id="brk">Fren</button><button class="p" id="gas">Gaz</button>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
@@ -195,12 +200,20 @@ h+=B.w*(.38*exp(-((a-1.9)*(a-1.9)+b*b)/.5)+.22*exp(-yn*yn/.12-m*m*m*m)-.28*exp(-
 return h;}`;
 // ---- sahne ----
 // grafik kalitesi: max/min çözünürlük, piksel bütçesi, damla oranı, deniz ağı, ayrıntı mesafeleri
-const KAL={dusuk:{max:.75,min:.55,px:5e5,q:.3,sea:70,rip:1,caus:0,lace:0,oct:2},orta:{max:1.1,min:.75,px:14e5,q:.6,sea:110,rip:70,caus:60,lace:50,oct:3},yuksek:{max:2,min:.85,px:4e6,q:1,sea:150,rip:190,caus:180,lace:120,oct:5}};
-let kal='yuksek';try{const k=localStorage.getItem('egeKalite');if(KAL[k])kal=k}catch(e){}
-const ren=new T.WebGLRenderer({antialias:kal=='yuksek',powerPreference:'high-performance'});let ratio=Math.min(devicePixelRatio,2);ren.setPixelRatio(ratio);document.body.prepend(ren.domElement);
+// Mobil dostu: düşük/orta hafif; gölge+yansıma yalnız yüksekte
+const KAL={
+ dusuk:{max:.8,min:.55,px:5e5,q:.25,sea:48,rip:1,caus:0,lace:0,oct:1,shadow:0,ref:0,rain:280,snow:400,dip:0},
+ orta:{max:1.15,min:.66,px:1.35e6,q:.5,sea:80,rip:40,caus:0,lace:25,oct:2,shadow:0,ref:0,rain:600,snow:900,dip:1},
+ yuksek:{max:1.6,min:.9,px:2.5e6,q:.85,sea:110,rip:120,caus:100,lace:70,oct:3,shadow:1,ref:1,rain:1100,snow:1600,dip:1}
+};
+const isMobile=/Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&Math.min(screen.width,screen.height)<900);
+let kal=isMobile?'dusuk':'orta';try{const k=localStorage.getItem('egeKalite');if(KAL[k])kal=k}catch(e){}
+const ren=new T.WebGLRenderer({antialias:kal==='yuksek'&&!isMobile,powerPreference:'high-performance',stencil:false});
+let ratio=Math.min(devicePixelRatio||1,KAL[kal].max,Math.sqrt(KAL[kal].px/Math.max(1,innerWidth*innerHeight)));
+ren.setPixelRatio(ratio);document.body.prepend(ren.domElement);
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(65,1,.3,3000);
 const resize=()=>{ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()};addEventListener('resize',resize);resize();
-const HAZE=0xbfe0ea;scene.fog=new T.Fog(HAZE,110,290);
+const HAZE=0xbfe0ea;scene.fog=new T.Fog(HAZE,isMobile?80:110,isMobile?220:290);
 const sunDir=V(-.5,.38,-.77).normalize();
 const hemi=new T.HemisphereLight(0xcfeaff,0x35606a,1.7);scene.add(hemi);const sun=new T.DirectionalLight(0xfff0cc,2.2);sun.position.copy(sunDir);scene.add(sun);
 const ISL=[[60,-110,24],[-130,-60,32],[120,90,28],[-70,150,20],[10,-290,40]];
@@ -529,7 +542,7 @@ onkeydown=e=>{K[e.code]=1;if(e.code.startsWith('Arrow')||e.code=='Space')e.preve
 for(const[id,k]of[['gas','gas'],['brk','brk']]){const b=$(id),set=v=>{C[k]=v;b.classList.toggle('on',!!v)};b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);set(1)};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>set(0)}
 const joy=$('joy'),move=e=>{if(e.pointerId!==joyId)return;const r=joy.getBoundingClientRect();C.steer=clamp((e.clientX-r.left-r.width/2)/48,-1,1);$('knob').style.transform=`translateX(${C.steer*42}px)`};
 joy.onpointerdown=e=>{joyId=e.pointerId;joy.setPointerCapture(joyId);move(e)};joy.onpointermove=move;joy.onpointerup=joy.onpointercancel=()=>{joyId=null;C.steer=0;$('knob').style.transform=''};
-$('view').onclick=()=>{view=(view+1)%3;L.x=L.y=0};
+$('view').onclick=()=>{view=(view+1)%3;L.x=L.y=0;if(dirOn)setDirCam(false)};
 $('snd').onclick=()=>{mute=!mute;if(master)master.gain.value=mute?0:1;$('snd').textContent='Ses: '+(mute?'kapalı':'açık')};
 $('yolcu').onclick=()=>{YOLCU=!YOLCU;$('yolcu').textContent='Yolcu: '+(YOLCU?'var':'yok')};
 $('char').onclick=()=>{isFemale=!isFemale;activeRider=isFemale?riderF:riderM;riderM.visible=!isFemale&&view!=2;riderF.visible=isFemale&&view!=2;$('char').textContent='Karakter: '+(isFemale?'Kadın':'Erkek')};
@@ -573,6 +586,139 @@ for(const n of['pointerup','pointercancel','lostpointercapture'])cv.addEventList
 const P=V(0,0,0),vel=V();let yaw=0,vy=0,air=false,airT=0,pitch=0,roll=0,shake=0,gate=0,laps=0,lapT=0,best=0,last=0,t=0,fps=.016,fpsT=0,rpm=0;
 const camP=V(0,4,9);
 const acc={acc:0};
+// ---- Yönetmen Kamerası (sinematik moddan bağımsız dinamik çekim sistemi) ----
+let dirOn=false,dirShot=null,dirT=0,dirDur=4,dirPrev=null,dirCut=0,dirGateFlash=0,dirLandFlash=0,dirWasAir=false,dirOrbitA=0,dirSideSign=1;
+const dirLook=V(),dirWant=V(),dirLookWant=V(),dirFov={v:65},dirP={dist:12,h:3,ang:Math.PI};
+const DIR_SHOTS={
+ wide:{min:5,max:9,dist:[28,48],h:[6,14],ang:[2.4,3.9],move:'hold',spd:[0,99],w:1.2},
+ rear:{min:3.5,max:7,dist:[9,16],h:[2.2,4.2],ang:[Math.PI,Math.PI],move:'follow',spd:[4,99],w:1.4},
+ front:{min:3,max:6,dist:[10,18],h:[2,5],ang:[-.55,.55],move:'approach',spd:[0,22],w:1},
+ side:{min:3.5,max:7,dist:[8,15],h:[1.8,4],ang:[1.2,1.9],move:'track',spd:[6,99],w:1.3},
+ low:{min:3,max:5.5,dist:[7,13],h:[.6,1.6],ang:[2.5,3.7],move:'follow',spd:[5,99],w:1.1},
+ top:{min:4,max:7,dist:[18,32],h:[16,28],ang:[2.6,3.6],move:'hold',spd:[0,99],w:.9},
+ orbit:{min:5,max:10,dist:[11,18],h:[2.5,6],ang:[0,0],move:'orbit',spd:[0,25],w:1},
+ push:{min:4,max:7,dist:[22,36],h:[4,9],ang:[2.2,4],move:'push',spd:[0,18],w:.85},
+ pull:{min:4,max:7,dist:[8,14],h:[2.5,5],ang:[2.6,3.6],move:'pull',spd:[8,99],w:.9},
+ nose:{min:2.8,max:5,dist:[5.5,9],h:[1.4,3],ang:[-.35,.35],move:'nose',spd:[3,99],w:1},
+ jump:{min:2.5,max:4.5,dist:[12,22],h:[4,10],ang:[1.8,4.5],move:'jump',spd:[0,99],w:0},
+ action:{min:2.2,max:4,dist:[8,14],h:[1.2,3.5],ang:[1.5,4.8],move:'follow',spd:[0,99],w:0},
+ gate:{min:2,max:3.5,dist:[7,12],h:[1.8,3.5],ang:[-.8,.8],move:'sidegate',spd:[0,99],w:0}
+};
+function setDirCam(on){
+ dirOn=!!on;$('dirBtn').classList.toggle('on',dirOn);$('dirBadge').classList.toggle('on',dirOn);
+ if(dirOn){dirShot=null;dirT=0;dirDur=0;dirPrev=null;dirCut=0;dirOrbitA=yaw+Math.PI;pickDirShot(true)}
+ else{dirShot=null}
+}
+$('dirBtn').onclick=()=>setDirCam(!dirOn);
+function dirCtx(){
+ const spd=vel.length(),turn=Math.abs(wy||0),s=Math.abs((C.useTilt?C.tilt:C.steer)||0);
+ return{spd,turn,s,air,airT,landing:dirLandFlash>0,gate:dirGateFlash>0,wave:AMP>1.6||(wx&&wx.amp>1.8),fast:spd>16,slow:spd<5,mid:spd>=5&&spd<=16};
+}
+function pickDirShot(force){
+ const c=dirCtx(),pool=[];
+ const add=(k,b)=>{if(k===dirPrev&&!force)return;const sh=DIR_SHOTS[k];if(!sh)return;if(c.spd<sh.spd[0]||c.spd>sh.spd[1])return;pool.push({k,b:b*(sh.w||1)})};
+ if(c.air||c.landing){add('jump',4);add('action',3);add('wide',1.2);add('low',1.5)}
+ else if(c.gate){add('gate',5);add('side',2);add('front',1.5);add('nose',1)}
+ else if(c.wave&&c.fast){add('low',3);add('action',2.5);add('side',2);add('rear',1.5);add('wide',1.2)}
+ else if(c.turn>.8||c.s>.7){add('orbit',2.5);add('side',3);add('rear',1.5);add('wide',1)}
+ else if(c.fast){add('rear',2.2);add('side',2);add('wide',1.8);add('pull',1.4);add('low',1.3);add('top',.8)}
+ else if(c.slow){add('nose',2);add('front',2);add('push',1.6);add('orbit',1.2);add('rear',.8)}
+ else{add('rear',1.5);add('side',1.4);add('orbit',1.2);add('front',1);add('wide',1);add('top',.7);add('push',.9);add('pull',.9);add('nose',1);add('low',1)}
+ if(!pool.length){for(const k of Object.keys(DIR_SHOTS))if(DIR_SHOTS[k].w>0)add(k,1)}
+ let sum=0;for(const p of pool)sum+=p.b;let r=R()*sum,pick=pool[0]?pool[0].k:'rear';
+ for(const p of pool){r-=p.b;if(r<=0){pick=p.k;break}}
+ dirPrev=dirShot;dirShot=pick;const sh=DIR_SHOTS[pick];
+ dirDur=sh.min+R()*(sh.max-sh.min);dirT=0;
+ dirSideSign=R()<.5?1:-1;
+ dirOrbitA=yaw+dirSideSign*(1.1+R()*1.4);
+ dirP.dist=lerp(sh.dist[0],sh.dist[1],R());
+ dirP.h=lerp(sh.h[0],sh.h[1],R());
+ dirP.ang=lerp(sh.ang[0],sh.ang[1],R());
+ // bazı geçişler kısa kesme, bazıları yumuşak
+ dirCut=R()<(pick==='jump'||pick==='action'||pick==='gate'?.55:.22)?.18:0;
+}
+function dirSafeY(x,z,y){
+ const water=waveH(x,z,t)+.85,gr=ground(x,z)+.9;
+ return Math.max(y,water,gr);
+}
+function dirAvoidIsland(x,z,y,fx,fz){
+ // adanın içine girmesin: kıyı normali dışına it
+ for(const[ix,iz,r] of ISL){
+  const dx=x-ix,dz=z-iz,d=Math.hypot(dx,dz),minR=r+3.5;
+  if(d<minR&&d>.01){const nx=dx/d,nz=dz/d;x=ix+nx*minR;z=iz+nz*minR}
+ }
+ return[x,z,dirSafeY(x,z,y)];
+}
+function dirTarget(dt){
+ const sh=DIR_SHOTS[dirShot]||DIR_SHOTS.rear,c=dirCtx();
+ const fx=-Math.sin(yaw),fz=-Math.cos(yaw);
+ const u=clamp(dirT/Math.max(dirDur,.01),0,1);
+ let dist=dirP.dist,h=dirP.h,ang=dirP.ang;
+ // hız / durum tepkileri
+ if(c.fast){dist*=1.12;h*=1.05}
+ if(c.slow){dist*=.88}
+ if(c.air){h+=1.5+c.airT*.8;dist*=1.15}
+ if(c.landing){dist*=.92;h*=.9}
+ const move=sh.move;
+ if(move==='orbit'){dirOrbitA+=dt*.42*dirSideSign;ang=dirOrbitA-yaw}
+ else if(move==='push'){dist=lerp(sh.dist[1],sh.dist[0],u);h=lerp(sh.h[1],sh.h[0],u)}
+ else if(move==='pull'){dist=lerp(sh.dist[0],sh.dist[1],u);h=lerp(sh.h[0],sh.h[1],u)}
+ else if(move==='jump'){const s=Math.sin(u*Math.PI);dist=lerp(sh.dist[0],sh.dist[1],.3+.7*s);h=lerp(sh.h[0],sh.h[1],s)}
+ else if(move==='approach'){dist=lerp(sh.dist[1],sh.dist[0],u*.75);ang=dirP.ang+Math.sin(t*.35)*.12}
+ else if(move==='nose'){dist=dirP.dist;ang=dirP.ang}
+ else if(move==='sidegate'){ang=dirSideSign*1.55;dist=dirP.dist}
+ else if(move==='track'){ang=dirSideSign*dirP.ang}
+ else if(move==='hold'){ang=dirP.ang+Math.sin(t*.15)*.08}
+ else{ // follow rear
+  ang=Math.PI+(C.steer||0)*.22;dist=dirP.dist+Math.min(5,c.spd*.15);
+ }
+ if(c.s>.4&&move!=='orbit')ang+=-Math.sign((C.steer||wy||.001))*c.s*.32;
+ const ca=Math.cos(yaw+ang),sa=Math.sin(yaw+ang);
+ const lag=1+clamp(c.spd/28,0,.35);
+ let x=P.x+sa*dist*lag,z=P.z+ca*dist*lag,y=P.y+h;
+ if(move==='low'||dirShot==='low')y=Math.max(y,waveH(x,z,t)+1.05);
+ [x,z,y]=dirAvoidIsland(x,z,y,fx,fz);
+ dirWant.set(x,y,z);
+ let lx=P.x,ly=P.y+1.1,lz=P.z;
+ if(dirShot==='nose'||dirShot==='front'){lx+=fx*2.2;lz+=fz*2.2;ly+=.2}
+ else if(dirShot==='rear'){lx-=fx*.5;lz-=fz*.5}
+ else if(dirShot==='top'){ly+=.5}
+ else if(dirShot==='jump'||dirShot==='action'){lx+=fx*1.5;lz+=fz*1.5;ly+=air?1.2:.4}
+ else{lx+=fx*1.2;lz+=fz*1.2}
+ dirLookWant.set(lx,ly,lz);
+ const targetFov=(cam.aspect<1?78:62)+clamp(c.spd*.55,0,14)+(dirShot==='wide'||dirShot==='top'?6:0)+(dirShot==='nose'?-4:0);
+ dirFov.v=lerp(dirFov.v,targetFov,1-Math.exp(-dt*2.2));
+}
+function dirCamStep(dt){
+ if(!dirOn||foot)return false;
+ // olay flaşları
+ if(air&&!dirWasAir){/* takeoff */}
+ if(!air&&dirWasAir&&airT>.15){dirLandFlash=.9;if(dirShot!=='jump'&&dirShot!=='action'){dirT=dirDur}} // zorla yeni çekim
+ dirWasAir=air;
+ if(dirGateFlash>0)dirGateFlash-=dt;
+ if(dirLandFlash>0)dirLandFlash-=dt;
+ dirT+=dt;
+ if(dirT>=dirDur||!dirShot)pickDirShot(!dirShot);
+ dirTarget(dt);
+ const labels={wide:'Geniş plan',rear:'Arkadan takip',front:'Ön çapraz',side:'Yan takip',low:'Alçak açı',top:'Üstten',orbit:'Dairesel',push:'Yaklaşma',pull:'Uzaklaşma',nose:'Burun',jump:'Sıçrama',action:'Aksiyon',gate:'Kapı'};
+ if($('dirBadge'))$('dirBadge').textContent='🎬 '+(labels[dirShot]||'Yönetmen');
+ // yumuşak takip; kesmede daha hızlı
+ const kPos=dirCut>0?1-Math.exp(-dt*14):1-Math.exp(-dt*(2.4+(vel.length()*.04)));
+ const kLook=dirCut>0?1-Math.exp(-dt*12):1-Math.exp(-dt*3.2);
+ if(dirCut>0)dirCut-=dt;
+ camP.lerp(dirWant,kPos);
+ camP.y=dirSafeY(camP.x,camP.z,camP.y);
+ dirLook.lerp(dirLookWant,kLook);
+ // sarsıntı (iniş / çarpışma)
+ const shk=shake*(dirShot==='action'||dirLandFlash>0?1.2:.55);
+ cam.position.copy(camP).add(V((R()-.5)*shk*.6,(R()-.5)*shk*.5,0));
+ cam.lookAt(dirLook);
+ cam.fov=lerp(cam.fov,dirFov.v,dt*4);
+ cam.updateProjectionMatrix();
+ return true;
+}
+// gate geçişinde yönetmene sinyal (step içinden çağrılacak şekilde flag)
+const _dirGateHook={last:0};
 // kıçtan çıkan beyaz köpükler: suda kalır, yayılır, birkaç saniyede söner
 function foamTrail(o,px,pz,fx,fz,sp,dt){o.foam=(o.foam||0)+dt*Math.min(sp,22)*9*(.6+.7*(o.T===undefined?1:o.T));for(;o.foam>=1;o.foam--){const side=(R()-.5)*1.8,b=1.7+R()*sp*dt,x=px-fx*b-fz*side,z=pz-fz*b+fx*side;
 emit(x,waveH(x,z,t)+.15,z,0,0,0,2,.2+R()*R()*.55);const q=parts[si];q.m=q.l=2+R()*2}}
@@ -863,7 +1009,7 @@ lapT+=dt;const g=gates[gate],gdx=P.x-g.position.x,gdz=P.z-g.position.z,gc=Math.c
 // kapı düzlemi iki kare arasında aşıldı mı, aşıldığı nokta direklerin arasında mı
 let gecti=false;if(gPrev.i==gate&&(gPrev.lz<0)!=(lz<0)&&Math.abs(lz-gPrev.lz)<8){const k=gPrev.lz/(gPrev.lz-lz);gecti=Math.abs(lerp(gPrev.lx,lx,k))<6}
 gPrev.i=gate;gPrev.lx=lx;gPrev.lz=lz;
-if(gecti){gate++;if(ac){const o=ac.createOscillator(),v=ac.createGain();o.frequency.value=600+gate*90;v.gain.setValueAtTime(.15,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.5);o.connect(v).connect(master);o.start();o.stop(ac.currentTime+.5)}
+if(gecti){gate++;dirGateFlash=1.4;if(dirOn){dirT=dirDur}if(ac){const o=ac.createOscillator(),v=ac.createGain();o.frequency.value=600+gate*90;v.gain.setValueAtTime(.15,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.5);o.connect(v).connect(master);o.start();o.stop(ac.currentTime+.5)}
 if(gate==8){gate=0;laps++;best=best?Math.min(best,lapT):lapT;lapT=0}}
 bucket.rotation.x=-1.6*(1-braking);
 rpm=lerp(rpm,brk&&!gas?.35:gas*(jet<.4?1.55:.55+fwd/60),1-Math.exp(-dt*5));
@@ -972,7 +1118,8 @@ function thunder(){if(!ac||mute)return;const b=ac.createBuffer(1,ac.sampleRate*3
 for(let i=0;i<d.length;i++){v=(v+(R()*2-1)*.06)*.985;d[i]=v*Math.exp(-i/ac.sampleRate*1.4)}
 const n=ac.createBufferSource();n.buffer=b;n.connect(master);n.start(ac.currentTime+.4+R())}
 function weatherStep(dt){AMP=U.amp.value=lerp(AMP,wx.amp,1-Math.exp(-dt*.8));scenerySnowStep(dt);
-fallStep(rain,wx.rain,dt,26,true);fallStep(snow,wx.snow,dt,2.1,false);
+const kq=KAL[kal];
+fallStep(rain,Math.min(wx.rain,kq.rain||0),dt,26,true);fallStep(snow,Math.min(wx.snow,kq.snow||0),dt,2.1,false);
 if(wx==WX.firtina&&(boltWait-=dt)<0){boltWait=5+R()*10;flash=1;thunder()}
 flash*=Math.exp(-dt*7);U.rain.value=lerp(U.rain.value,wx.rain/1400,1-Math.exp(-dt*.8));$('flash').style.opacity=flash*.6;gulls.visible=!!tod.gull&&(wx.g<.3||wx==WX.firtina)}
 // ---- uzaktaki balina ----
@@ -1048,27 +1195,27 @@ for(const o of islandSnowMeshes){const g=o.mesh.geometry,p=g.attributes.position
 for(int k=0;k<5;k++){float g=float(k)*.55,seviye=.1+.4*(.5+.5*sin((t-g)*1.6+faz));isl=max(isl,(1.-smoothstep(seviye-.08,seviye+.05,vBW.y))*(1.-float(k)*.17));}
 outgoingLight*=mix(vec3(1.),vec3(.52,.5,.48),isl);outgoingLight+=vec3(.16,.2,.24)*pow(isl,3.)*pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.);
 #include <opaque_fragment>`)};m.needsUpdate=true;o.mesh.receiveShadow=true}
-// jetski gerçek gölgesi (yalnız küçük bir alan)
-ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;sun.shadow.mapSize.set(1024,1024);
+// jetski gölgesi: yalnız yüksek kalitede gerçek shadow map
+ren.shadowMap.enabled=!!KAL[kal].shadow;ren.shadowMap.type=T.PCFSoftShadowMap;sun.shadow.mapSize.set(KAL[kal].shadow?512:256,KAL[kal].shadow?512:256);
 Object.assign(sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9,near:1,far:70});sun.shadow.bias=-.001;sun.shadow.normalBias=.04;scene.add(sun.target);
 // gövde: gökyüzü yansıması, ıslak parlaklık, biriken ve akan damlalar
-const crt=new T.WebGLCubeRenderTarget(64),kup=new T.CubeCamera(1,3000,crt);sky.layers.enable(2);kup.children.forEach(c=>c.layers.set(2));
+const crt=new T.WebGLCubeRenderTarget(32),kup=new T.CubeCamera(1,3000,crt);sky.layers.enable(2);kup.children.forEach(c=>c.layers.set(2));
 const ISLAK={value:0},AKIS={value:0},govde=new Map();
-ski.traverse(o=>{if(!o.isMesh||!o.material.isMeshPhongMaterial)return;o.castShadow=o.receiveShadow=true;let m=govde.get(o.material);
+ski.traverse(o=>{if(!o.isMesh||!o.material.isMeshPhongMaterial)return;o.castShadow=o.receiveShadow=!!KAL[kal].shadow;let m=govde.get(o.material);
  if(!m){m=farIsigi(o.material.clone());const eski=m.onBeforeCompile;m.specular.set(0x333333);govde.set(o.material,m)}
  o.material=m});
-// su üstü yansıması: düşük çözünürlük, iki karede bir
-const rrt=new T.WebGLRenderTarget(384,384),ayna=new T.PerspectiveCamera(),bak=V(),gizle=[];U.refT.value=rrt.texture;let kare=0,kupT=0;
-function gorsel(dt){kare++;const acik=kal!='dusuk';sun.castShadow=acik&&!night();
+// su üstü yansıması: yalnız yüksek kalite, düşük çözünürlük, 3 karede bir
+const rrt=new T.WebGLRenderTarget(256,256),ayna=new T.PerspectiveCamera(),bak=V(),gizle=[];U.refT.value=rrt.texture;let kare=0,kupT=0;
+function gorsel(dt){kare++;const useSh=!!KAL[kal].shadow,useRef=!!KAL[kal].ref;
+ sun.castShadow=useSh&&!night();ren.shadowMap.enabled=useSh;
  sun.target.position.copy(P);sun.position.copy(P).addScaledVector(sunDir,30);
  const hiz=Math.abs(vel.length()),sicrama=!air&&(hiz>8||airT>0);
  ISLAK.value=clamp(ISLAK.value+(sicrama?dt*.5:-dt*.07)+(kBekle>0?dt*2:0)+U.rain.value*dt*.3,0,1);AKIS.value=(AKIS.value+dt*(.7+hiz*.15))%1000;
  for(const m of govde.values()){m.shininess=60+ISLAK.value*60;m.specular.setScalar(.04+ISLAK.value*.08)}
  const yuk=Math.max(0,P.y-waveH(P.x,P.z,t));
- U.golge.value.set(P.x-sunDir.x/sunDir.y*yuk,P.z-sunDir.z/sunDir.y*yuk,yaw,foot||U.night.value>.5?0:.45/(1+yuk*.5));
- 
- if(!acik||fps>.028){U.ron.value=0;return}
- U.ron.value=1;if(kare&1)return;
+ U.golge.value.set(P.x-sunDir.x/Math.max(sunDir.y,.08)*yuk,P.z-sunDir.z/Math.max(sunDir.y,.08)*yuk,yaw,foot||U.night.value>.5?0:(useSh?.45:.28)/(1+yuk*.5));
+ if(!useRef||fps>.024){U.ron.value=0;return}
+ U.ron.value=1;if(kare%3)return;
  ayna.copy(cam);ayna.position.y=-cam.position.y;cam.getWorldDirection(bak);bak.y=-bak.y;ayna.up.set(0,1,0);ayna.lookAt(bak.add(ayna.position));ayna.updateMatrixWorld();
  U.rmat.value.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1).multiply(ayna.projectionMatrix).multiply(ayna.matrixWorldInverse);
  gizle.length=0;for(const o of scene.children)if(o.visible&&(o===sea||o===sky||o===dip||o.isPoints||(o.material&&o.material.transparent))){o.visible=false;gizle.push(o)}
@@ -1076,7 +1223,7 @@ function gorsel(dt){kare++;const acik=kal!='dusuk';sun.castShadow=acik&&!night()
  for(const o of gizle)o.visible=true}
 function night(){return U.night.value>.5}
 // ---- GERÇEK 3B DENİZ TABANI: kum, taş, sallanan erişte ----
-const dip=new T.Group();scene.add(dip);
+const dip=new T.Group();dip.visible=!!KAL[kal].dip;scene.add(dip);
 const dipMat=tur=>new T.ShaderMaterial({side:T.DoubleSide,defines:{TUR:tur},uniforms:{t:U.t,lt:U.lt,night:U.night,sun:U.sun,golge:U.golge,hor:U.hor},
 vertexShader:`uniform float t;varying vec3 w,nn;varying float boy;void main(){vec4 q=vec4(position,1.);vec3 nr=normal;boy=position.y;
 #ifdef USE_INSTANCING
@@ -1180,10 +1327,11 @@ const fwd=foot?walkStep(dt):step(dt);
 islButton();
 syncMe();SKIP=null;updateRemotes(dt);suEtki(dt,foot?0:fwd);
 // yavaş cihazda çözünürlüğü düşür
-fps=lerp(fps,dt,.03);if((fpsT+=dt)>2){const K2=KAL[kal],top=Math.min(devicePixelRatio,K2.max,Math.sqrt(K2.px/(innerWidth*innerHeight))),low=Math.min(K2.min,top);let nr=Math.min(ratio,top);
-if(fps>.022){if(nr>low)nr=Math.max(low,nr-.2);else Q=Math.max(K2.q*.5,Q-.15);good=-4}
-else if(fps<.018){if(++good>2){if(Q<K2.q)Q=Math.min(K2.q,Q+.15);else nr=Math.min(top,nr+.1);good=0}}else good=Math.min(good,0);
-if(Math.abs(nr-ratio)>.01){ratio=nr;ren.setPixelRatio(ratio);resize()}fpsT=0}
+fps=lerp(fps,dt,.05);if((fpsT+=dt)>1.2){const K2=KAL[kal],top=Math.min(devicePixelRatio||1,K2.max,Math.sqrt(K2.px/(innerWidth*innerHeight))),low=Math.min(K2.min,top);let nr=Math.min(ratio,top);
+// fps = kare süresi (sn): >22ms kötü, <16ms iyi — mobilde daha agresif düş
+if(fps>.022){if(nr>low)nr=Math.max(low,nr-(isMobile?.25:.15));else Q=Math.max(K2.q*.35,Q-.2);good=-3}
+else if(fps<.016){if(++good>3){if(Q<K2.q)Q=Math.min(K2.q,Q+.1);else nr=Math.min(top,nr+.08);good=0}}else good=Math.min(good,0);
+if(Math.abs(nr-ratio)>.015){ratio=nr;ren.setPixelRatio(ratio);resize()}fpsT=0}
 drawWake(myWake,dt);
 dolphinStep(dt);timeStep(dt);weatherStep(dt);whaleStep(dt);fishStep(dt);
 yagmurSicrama(dt);drops(dt);SU.asp.value=cam.aspect;SU.px.value=ren.domElement.height/(2*Math.tan(cam.fov*Math.PI/360));
@@ -1191,14 +1339,16 @@ const g=gates[gate];ring.position.set(g.position.x,waveH(g.position.x,g.position
 for(const q of gates)q.position.y=waveH(q.position.x,q.position.z,t);
 const F=foot?foot.p:P,Y=foot?foot.yaw:yaw,fx=-Math.sin(Y),fz=-Math.cos(Y),[back,up]=(foot?[[5,3],[10,6],[-.15,1.9]]:[[7.5,3.2],[13,6],[-.3,2.35]])[view];
 riderM.visible=!foot&&!isFemale&&view!=2;riderF.visible=!foot&&isFemale&&view!=2;if(foot)foot.g.visible=view!=2;
-const hd=Y+L.x,cx=-Math.sin(hd),cz=-Math.cos(hd),rad=Math.hypot(back,up-1.2),el=clamp(Math.atan2(up-1.2,back)+L.y,-.05,1.4);
-const want=view==2?V(F.x-fx*back,F.y+up,F.z-fz*back):V(F.x-cx*rad*Math.cos(el),F.y+1.2+rad*Math.sin(el),F.z-cz*rad*Math.cos(el));
-if(view==2)camP.copy(want);else camP.lerp(want,1-Math.exp(-dt*(L.id===null?5:14)));
-camP.y=Math.max(camP.y,waveH(camP.x,camP.z,t)+.8,ground(camP.x,camP.z)+.8);shake*=Math.exp(-dt*5);
-cam.position.copy(camP).add(V((R()-.5)*shake,(R()-.5)*shake,0));
-if(view==2)cam.lookAt(camP.x+cx*10*Math.cos(L.y),camP.y-.7-10*Math.sin(L.y),camP.z+cz*10*Math.cos(L.y));
-else{const a=8*clamp(1-L.y/.7,0,1);cam.lookAt(F.x+cx*a,F.y+(foot?1.5:1.1),F.z+cz*a)}
-cam.fov=lerp(cam.fov,(cam.aspect<1?78:62)+Math.max(0,fwd)*.6,dt*4);cam.updateProjectionMatrix();
+if(!dirCamStep(dt)){
+ const hd=Y+L.x,cx=-Math.sin(hd),cz=-Math.cos(hd),rad=Math.hypot(back,up-1.2),el=clamp(Math.atan2(up-1.2,back)+L.y,-.05,1.4);
+ const want=view==2?V(F.x-fx*back,F.y+up,F.z-fz*back):V(F.x-cx*rad*Math.cos(el),F.y+1.2+rad*Math.sin(el),F.z-cz*rad*Math.cos(el));
+ if(view==2)camP.copy(want);else camP.lerp(want,1-Math.exp(-dt*(L.id===null?5:14)));
+ camP.y=Math.max(camP.y,waveH(camP.x,camP.z,t)+.8,ground(camP.x,camP.z)+.8);shake*=Math.exp(-dt*5);
+ cam.position.copy(camP).add(V((R()-.5)*shake,(R()-.5)*shake,0));
+ if(view==2)cam.lookAt(camP.x+cx*10*Math.cos(L.y),camP.y-.7-10*Math.sin(L.y),camP.z+cz*10*Math.cos(L.y));
+ else{const a=8*clamp(1-L.y/.7,0,1);cam.lookAt(F.x+cx*a,F.y+(foot?1.5:1.1),F.z+cz*a)}
+ cam.fov=lerp(cam.fov,(cam.aspect<1?78:62)+Math.max(0,fwd)*.6,dt*4);cam.updateProjectionMatrix();
+}else shake*=Math.exp(-dt*5);
 sea.position.set(Math.round(P.x/1.6)*1.6,0,Math.round(P.z/1.6)*1.6);sky.position.copy(cam.position);
 const to=g.position,ang=Math.atan2(-(to.x-P.x),-(to.z-P.z))-yaw,a=Math.atan2(Math.sin(ang),Math.cos(ang));
 $('spd').textContent=Math.round(vel.length()*3.6);
@@ -1208,7 +1358,10 @@ gorsel(dt);ren.render(scene,cam)}
 // ilk konum yayınla (P/yaw hazır olduktan sonra)
 setTimeout(()=>syncMe(true),500);
 function setKalite(k){const o=KAL[k],yeni=k!=kal;kal=k;try{localStorage.setItem('egeKalite',k)}catch(e){}
-Q=o.q;good=0;fpsT=0;ratio=Math.min(devicePixelRatio,o.max,Math.sqrt(o.px/(innerWidth*innerHeight)));ren.setPixelRatio(ratio);resize();
+Q=o.q;good=0;fpsT=0;ratio=Math.min(devicePixelRatio||1,o.max,Math.sqrt(o.px/(innerWidth*innerHeight)));ren.setPixelRatio(ratio);resize();
+ren.shadowMap.enabled=!!o.shadow;sun.castShadow=!!o.shadow&&!night();
+if(dip)dip.visible=!!o.dip;
+ski.traverse(m=>{if(m.isMesh){m.castShadow=!!o.shadow;m.receiveShadow=!!o.shadow}});
 if(yeni){sea.geometry.dispose();sea.geometry=makeSea(o.sea);Object.assign(sea.material.defines,{RIPD:o.rip.toFixed(1),CAUSD:o.caus.toFixed(1),LACED:o.lace.toFixed(1)});sky.material.defines.OCT=o.oct;sea.material.needsUpdate=sky.material.needsUpdate=true}
 for(const b of document.querySelectorAll('[data-k]'))b.classList.toggle('on',b.dataset.k==k)}
 for(const b of document.querySelectorAll('[data-k]'))b.onclick=()=>setKalite(b.dataset.k);
