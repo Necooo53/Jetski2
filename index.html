@@ -36,7 +36,7 @@ body.sine #ayar{display:none}
 #flash{position:fixed;inset:0;background:#dfe8ff;opacity:0;pointer-events:none}
 #wx button.on,#times button.on{background:#fff;color:#06304a;border-color:#fff}
 </style></head><body>
-<button id="ayar" aria-label="Ayarlar">⚙️</button><div id="menu"><div><b>Oyun durdu · Yön kontrolü</b><button id="mJoy">🕹️ Yön çubuğu</button><button id="mWheel">📱 Direksiyon (telefonu yatır)</button><small id="mMsg"></small><button id="mGo">▶ Devam et</button></div></div>
+<button id="ayar" aria-label="Ayarlar">⚙️</button><div id="menu"><div><b>Oyun durdu · Yön kontrolü</b><button id="mJoy">🕹️ Yön çubuğu</button><button id="mWheel">📱 Direksiyon (telefonu yatır)</button><small id="mMsg"></small><small>Grafik kalitesi</small><span style="display:flex;gap:6px"><button data-k="dusuk" style="flex:1">Düşük</button><button data-k="orta" style="flex:1">Orta</button><button data-k="yuksek" style="flex:1">Yüksek</button></span><button id="mGo">▶ Devam et</button></div></div>
 <div id="hud"><div id="spd">0</div>km/sa<div id="info"></div></div>
 <div id="tools"><button id="snd">Ses: açık</button><button id="view">Kamera</button><button id="char">Karakter: Erkek</button></div>
 <div id="times"><button data-v="sabah">Sabah</button><button data-v="ogle" class="on">Öğle</button><button data-v="aksam">Günbatımı</button><button data-v="gece">Gece</button></div>
@@ -125,10 +125,11 @@ function updateRemotes(dt){
       a.rotation.y+=Math.atan2(Math.sin(wy-a.rotation.y),Math.cos(wy-a.rotation.y))*k;swing(a,Math.hypot(a.position.x-px,a.position.z-pz),dt)}
     // su efektleri (uzaktakiler için çizilmez)
     const near=Math.hypot(c.x-P.x,c.z-P.z)<130;
-    if(near&&!air&&rp.airT>.2)bigSplash(c.x,c.z,clamp(rp.peak/2.2,.2,1.1),vx,vz,c.yaw);
+    if(near&&!air&&rp.airT>.2)bigSplash(c.x,c.z,clamp(rp.peak/2.2,.2,1.1),vx,vz,c.yaw,clamp(-rp.pitch*3,0,1));
     rp.peak=air?Math.max(rp.peak||0,c.y):0;
     rp.airT=air?rp.airT+dt:0;
     if(near&&!air&&rp.fwd>2)foamTrail(rp,c.x,c.z,fx,fz,rp.fwd,dt);
+    rp.bank=Math.abs(rp.steer)*clamp(rp.fwd/18,0,1);rp.plunge=air?0:clamp(-rp.pitch*3,0,1);
     if(near&&!air&&rp.fwd>2)sideSpray(rp,c.x,c.z,h,fx,fz,rp.fwd,rp.steer,vx,vz,dt);
     wakePoint(rp.wake,c.x,c.z,fx,fz,air?0:clamp((Math.abs(rp.fwd)-1)/12,0,1),dt);
     drawWake(rp.wake,dt);
@@ -137,11 +138,29 @@ function updateRemotes(dt){
 // ---- DALGALAR: [yönX, yönZ, sıklık, genlik, hız]. Hem fizik hem shader bunu kullanır ----
 const W=[[1,.25,.115,.62,1.15],[.35,1,.19,.34,1.5],[-.7,.7,.31,.15,1.9],[.9,-.6,.55,.07,2.6]].map(([x,z,k,a,s])=>{const l=Math.hypot(x,z);return[x/l,z/l,k,a,s]});
 let AMP=1;
-function waveH(x,z,t){let h=0;for(const[dx,dz,k,a,s]of W){const q=.5+.5*Math.sin((x*dx+z*dz)*k+t*s);h+=a*(2*Math.pow(q,1.7)-.8)}return h*AMP}
+const GQ=.8,SHOAL_MIN=.12,SHOAL_W=45; // Gerstner dikliği, kıyı sönümü (JS ve shader ortak)
+// sığlık: ada kıyısına 45 m kala dalga yumuşakça söner
+function shoal(x,z){let m=1;for(const[ix,iz,r]of ISL){const u=Math.min(1,Math.max(0,(Math.hypot(x-ix,z-iz)-r)/SHOAL_W));m=Math.min(m,SHOAL_MIN+(1-SHOAL_MIN)*u*u*(3-2*u))}return m}
+// (x0,z0) su parçacığının yatay kayması: tepelerde sıkışır, çukurlarda açılır
+const D={x:0,z:0};
+function disp(x,z,t,m){D.x=D.z=0;for(const[dx,dz,k,a,s]of W){const c=GQ*a*m*Math.cos((x*dx+z*dz)*k+t*s);D.x+=dx*c;D.z+=dz*c}}
+function waveH(x,z,t){const m=AMP*shoal(x,z);let px=x,pz=z;for(let i=0;i<2;i++){disp(px,pz,t,m);px=x-D.x;pz=z-D.z}
+const mh=AMP*shoal(px,pz);
+let h=0;for(const[dx,dz,k,a,s]of W){const q=.5+.5*Math.sin((px*dx+pz*dz)*k+t*s);h+=a*(2*Math.pow(q,1.7)-.8)}return h*mh}
+// yüzey eğimi (türev): normal = (-x, 1, -z)
+function waveSlope(x,z,t){const e=.6;return{x:(waveH(x+e,z,t)-waveH(x-e,z,t))/(2*e),z:(waveH(x,z+e,t)-waveH(x,z-e,t))/(2*e)}}
+// suyun yörünge hızı + dalganın ilerlediği yöne hafif net sürüklenme
+function waterFlow(x,z,t){const m=AMP*shoal(x,z);let u=0,v=0;for(const[dx,dz,k,a,s]of W){const o=-GQ*a*m*s*Math.sin((x*dx+z*dz)*k+t*s)-2*a*a*m*m*k*s;u+=dx*o;v+=dz*o}return{x:u,z:v}}
 const f=n=>n.toFixed(5);
-const waveGLSL=`uniform float amp;float waveH(vec2 p,float t){float h=0.;${W.map(([x,z,k,a,s])=>`h+=${f(a)}*(2.*pow(.5+.5*sin(dot(p,vec2(${f(x)},${f(z)}))*${f(k)}+t*${f(s)}),1.7)-.8);`).join('')}return h*amp;}`;
+const waveGLSL=`uniform float amp;uniform vec3 isl[5];
+float shoal(vec2 p){float m=1.;for(int i=0;i<5;i++)m=min(m,mix(${f(SHOAL_MIN)},1.,smoothstep(0.,${f(SHOAL_W)},length(p-isl[i].xy)-isl[i].z)));return m;}
+vec2 disp(vec2 p,float t){vec2 d=vec2(0.);${W.map(([x,z,k,a,s])=>`d+=vec2(${f(x)},${f(z)})*${f(GQ*a)}*cos(dot(p,vec2(${f(x)},${f(z)}))*${f(k)}+t*${f(s)});`).join('')}return d*amp*shoal(p);}
+float baseH(vec2 p,float t){float h=0.;${W.map(([x,z,k,a,s])=>`h+=${f(a)}*(2.*pow(.5+.5*sin(dot(p,vec2(${f(x)},${f(z)}))*${f(k)}+t*${f(s)}),1.7)-.8);`).join('')}return h*amp*shoal(p);}`;
 // ---- sahne ----
-const ren=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});let ratio=Math.min(devicePixelRatio,2);ren.setPixelRatio(ratio);document.body.prepend(ren.domElement);
+// grafik kalitesi: max/min çözünürlük, piksel bütçesi, damla oranı, deniz ağı, ayrıntı mesafeleri
+const KAL={dusuk:{max:.75,min:.55,px:5e5,q:.3,sea:70,rip:1,caus:0,lace:0,oct:2},orta:{max:1.1,min:.75,px:14e5,q:.6,sea:110,rip:70,caus:60,lace:50,oct:3},yuksek:{max:2,min:.85,px:4e6,q:1,sea:150,rip:190,caus:180,lace:120,oct:5}};
+let kal='yuksek';try{const k=localStorage.getItem('egeKalite');if(KAL[k])kal=k}catch(e){}
+const ren=new T.WebGLRenderer({antialias:kal=='yuksek',powerPreference:'high-performance'});let ratio=Math.min(devicePixelRatio,2);ren.setPixelRatio(ratio);document.body.prepend(ren.domElement);
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(65,1,.3,3000);
 const resize=()=>{ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()};addEventListener('resize',resize);resize();
 const HAZE=0xbfe0ea;scene.fog=new T.Fog(HAZE,110,290);
@@ -156,12 +175,12 @@ const headGLSL=`uniform vec3 hp,hd;uniform float hon;float beam(vec3 w){vec3 l=w
 const skyGLSL=`uniform vec3 sun,zen,mid,hor,sunC;uniform vec4 sunP;vec3 sky(vec3 d){float y=max(d.y,0.),s=max(dot(d,sun),0.);
 vec3 c=mix(hor,mid,smoothstep(0.,.18,y));c=mix(c,zen,smoothstep(.15,.8,y));
 return c+sunC*(pow(s,sunP.x)*sunP.y+pow(s,sunP.z)*sunP.w);}`;
-const sky=new T.Mesh(new T.SphereGeometry(1500,24,16),new T.ShaderMaterial({uniforms:U,side:T.BackSide,depthWrite:false,
+const sky=new T.Mesh(new T.SphereGeometry(1500,24,16),new T.ShaderMaterial({defines:{OCT:KAL[kal].oct},uniforms:U,side:T.BackSide,depthWrite:false,
 vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
 fragmentShader:skyGLSL+`uniform float t,night,cov;uniform vec3 cl,cd;varying vec3 d;
 float hc(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float nc(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(hc(i),hc(i+vec2(1,0)),f.x),mix(hc(i+vec2(0,1)),hc(i+1.),f.x),f.y);}
-float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*nc(p);p=p*2.07+vec2(11.3,7.9);a*=.5;}return v;}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<OCT;i++){v+=a*nc(p);p=p*2.07+vec2(11.3,7.9);a*=.5;}return v;}
 void main(){vec3 n=normalize(d),c=sky(n);
 if(n.y>0.){vec2 p=n.xz/(n.y+.16)*1.7+t*vec2(.008,.003);
 float v=fbm(p),m=smoothstep(cov,cov+.28,v)*smoothstep(.015,.14,n.y);
@@ -177,37 +196,52 @@ if(night>.01){vec3 ex=normalize(cross(sun,vec3(0,1,0))),ey=cross(ex,sun);vec2 q=
 if(md>0.&&r<1.){float cr=fbm(q*2.3+4.)*.65+fbm(q*6.)*.35;vec3 mc=mix(vec3(.55,.58,.66),vec3(1.,.98,.9),smoothstep(.32,.62,cr))*(.82+.18*sqrt(1.-r*r));c=mix(c,mc,night*smoothstep(1.,.95,r));}}
 else c=mix(c,sunC*1.25+.15,smoothstep(.99925,.99945,md)*step(0.,n.y));
 gl_FragColor=vec4(c,1.);}`}));scene.add(sky);
-const sea=new T.Mesh(new T.PlaneGeometry(600,600,200,200).rotateX(-Math.PI/2),new T.ShaderMaterial({uniforms:U,
-vertexShader:`uniform float t;varying vec3 w;${waveGLSL}
-void main(){vec4 p=modelMatrix*vec4(position,1.);p.y=waveH(p.xz,t);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
-fragmentShader:`uniform float t,night;uniform vec3 isl[5],tint,lt;varying vec3 w;${waveGLSL}${skyGLSL}${headGLSL}
+function makeSea(n){const seaG=new T.PlaneGeometry(600,600,n,n).rotateX(-Math.PI/2);
+const a=seaG.attributes.position,warp=v=>{const u=v/300;return 300*(.4*u+.6*u*u*u)};for(let i=0;i<a.count;i++){a.setX(i,warp(a.getX(i)));a.setZ(i,warp(a.getZ(i)))}return seaG}
+const sea=new T.Mesh(makeSea(KAL[kal].sea),new T.ShaderMaterial({defines:{RIPD:KAL[kal].rip.toFixed(1),CAUSD:KAL[kal].caus.toFixed(1),LACED:KAL[kal].lace.toFixed(1)},uniforms:U,
+vertexShader:`uniform float t;varying vec3 w;varying vec2 q0;${waveGLSL}
+void main(){vec4 p=modelMatrix*vec4(position,1.);q0=p.xz;p.y=baseH(q0,t);p.xz+=disp(q0,t);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
+fragmentShader:`uniform float t,night;uniform vec3 tint,lt;varying vec3 w;varying vec2 q0;${waveGLSL}${skyGLSL}${headGLSL}
 float hs(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float no(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
-float rip(vec2 p){return no(p*.8+t*vec2(.7,.45))*.55+no(p*1.9-t*vec2(.5,1.1))*.28+no(p*4.3+t*vec2(-1.3,.9))*.12;}
+float rip(vec2 p,float d){vec2 r=vec2(dot(p,vec2(.97,.243)),dot(p,vec2(-.243,.97))*.55);
+return no(r*.8+t*vec2(.82,.1))*.55+mix(.14,no(r*1.9-t*vec2(1.15,.3))*.28,1.-smoothstep(35.,120.,d))+mix(.06,no(r*4.3+t*vec2(1.5,-.4))*.12,1.-smoothstep(15.,60.,d));}
 float cell(vec2 p){vec2 i=floor(p),f=fract(p);float m=1.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(float(x),float(y)),o=.5+.4*sin(t*.9+6.28*vec2(hs(i+g),hs(i+g+19.7)));m=min(m,length(g+o-f));}return m;}
-void main(){vec2 p=w.xz;float h=waveH(p,t),e=.3;
-vec3 n=vec3(h-waveH(p+vec2(e,0),t),e,h-waveH(p+vec2(0,e),t));
-float dist=length(cameraPosition-w),fade=1.-smoothstep(15.,180.,dist),r0=rip(p);
-n.xz+=vec2(r0-rip(p+vec2(.12,0)),r0-rip(p+vec2(0,.12)))*1.5*(.15+.85*fade);n=normalize(n);
+void main(){vec2 p=w.xz;float h=baseH(q0,t),e=.3;
+vec3 n=vec3(h-baseH(q0+vec2(e,0),t),e,h-baseH(q0+vec2(0,e),t));
+float steep=length(n.xz)/e;
+float dist=length(cameraPosition-w),fade=1.-smoothstep(15.,180.,dist),r0=0.;
+if(dist<RIPD){r0=rip(p,dist);n.xz+=vec2(r0-rip(p+vec2(.12,0),dist),r0-rip(p+vec2(0,.12),dist))*1.5*(.1+.9*fade)*(1.-smoothstep(RIPD*.75,RIPD,dist));}
+n=normalize(n);
 vec3 v=normalize(cameraPosition-w),r=reflect(-v,n);r.y=abs(r.y);
 float shore=1e3;for(int i=0;i<5;i++)shore=min(shore,length(p-isl[i].xy)-isl[i].z);
 float deep=smoothstep(0.,42.,shore),crest=clamp(h*.55+.4,0.,1.);
 vec3 base=mix(vec3(.002,.065,.17),vec3(.0,.27,.4),crest);
 base=mix(vec3(.12,.78,.68),base,deep);
-float caus=pow(1.-abs(no(p*.9+t*.6)-no(p*.9-t*.5+7.)),8.);
+float caus=dist<CAUSD?pow(1.-abs(no(p*.9+t*.6)-no(p*.9-t*.5+7.)),8.):0.;
 base+=vec3(.25,.4,.3)*caus*(1.-deep)*fade;
 base+=vec3(0.,.38,.32)*pow(max(dot(v,-vec3(sun.x,0.,sun.z)),0.),3.)*crest*crest;
 base*=(.82+.25*max(dot(n,sun),0.))*tint;
 float fr=.02+.98*pow(1.-max(dot(n,v),0.),5.);
 vec3 c=mix(base,sky(r),min(fr,.85));
 float sd=max(dot(r,sun),0.);
-c+=sunC*(pow(sd,500.)*5.+pow(sd,60.)*.25+pow(sd,14.)*.12);
+float far=smoothstep(30.,200.,dist);
+c+=sunC*(pow(sd,mix(500.,90.,far))*mix(5.,1.2,far)+pow(sd,60.)*.25+pow(sd,14.)*.12);
 c+=sunC*step(.86,no(p*7.+t*2.))*pow(sd,25.)*1.6*fade;
-float amt=smoothstep(.72,1.2,h+(no(p*.6+t*.3)-.5)*.6)+smoothstep(5.,0.,shore+sin(t*1.6+shore)*1.2);
-if(amt>.01){float lace=smoothstep(.25,.75,cell(p*1.6))*.7+smoothstep(.2,.7,cell(p*4.))*.3;
-c=mix(c,vec3(.92,.97,1.)*lt,clamp(amt,0.,1.)*smoothstep(.25,.7,lace+amt*.25-.1));}
+float fn=no(p*.6+t*.3)-.5;
+float amt=smoothstep(.72,1.2,h+fn*.6);
+amt+=smoothstep(.17,.34,steep+fn*.09)*smoothstep(.1,.6,h+fn*.3)*.85*(1.-smoothstep(120.,240.,dist)); // dik dalga sırtı
+float tide=sin(t*.7+no(p*.08)*6.), wash=2.+tide*1.5; // kıyıda ileri geri yalayan köpük
+amt+=1.-smoothstep(wash*.15,wash+2.4,shore+fn*2.);
+amt+=smoothstep(.45,1.,sin(shore*1.15+t*1.9+fn*3.))*(1.-smoothstep(3.,13.,shore))*.8; // kıyıya yürüyen köpük çizgileri
+if(amt>.01){float lace=.55;
+if(dist<LACED)lace=mix(smoothstep(.25,.75,cell(p*1.6))*.7+smoothstep(.2,.7,cell(p*4.))*.3,.55,smoothstep(70.,120.,dist));
+float shl=1.-smoothstep(2.,18.,shore);
+vec3 fc=mix(vec3(.92,.97,1.)*lt,vec3(.92,.97,1.)*lt*.68+vec3(.12,.78,.68)*tint*.36,shl);
+c=mix(c,fc,clamp(amt,0.,1.)*smoothstep(.25-.18*shl,.7+.16*shl,lace+amt*.25-.1)*(1.-.12*shl));}
 c+=vec3(1.,.92,.7)*beam(w)*(.16+.5*pow(max(dot(r,normalize(hp-w)),0.),8.)+.25*r0*r0);
-gl_FragColor=vec4(mix(c,hor,smoothstep(110.,290.,dist)),1.);}`}));sea.frustumCulled=false;scene.add(sea);
+vec3 sk=sky(normalize(vec3(-v.x,.004,-v.z)));
+gl_FragColor=vec4(mix(c,sk,smoothstep(100.,275.,length(cameraPosition.xz-w.xz))),1.);}`}));sea.frustumCulled=false;scene.add(sea);
 // ---- adalar ve kapılar ----
 const mats={},M=(c,o)=>mats[c]||(mats[c]=new T.MeshPhongMaterial(Object.assign({color:c,shininess:60},o)));
 function add(g,c,x,y,z,par=scene){const m=new T.Mesh(g,M(c));m.position.set(x,y,z);par.add(m);return m}
@@ -273,6 +307,9 @@ add(cyl(.06,.08,.5),0x222a33,0,1.15,-.5,ski).rotation.x=.45;add(cyl(.045,.045,1)
 for(const s of[-1,1]){add(box(.2,.13,.07),0x9fd8ee,s*.5,1.22,-.75,ski);add(cyl(.03,.03,.3),0x222a33,s*.45,1.08,-.72,ski).rotation.z=-s*.5;
 for(let i=0;i<3;i++)add(box(.04,.07,.35-i*.06),0x10202c,s*.54,.62-i*.09,-.55+i*.08,ski);add(box(.22,.06,1.2),0x333d47,s*.5,.62,.65,ski)}
 add(cyl(.14,.2,.35),0x8a949e,0,.15,1.75,ski).rotation.x=Math.PI/2;
+// geri vites kovası: frende nozulun önüne iner
+const bucket=new T.Group();bucket.position.set(0,.38,1.92);bucket.rotation.x=-1.6;ski.add(bucket);
+add(box(.48,.36,.06),0x333d47,0,-.16,.07,bucket);for(const k of[-1,1])add(box(.05,.26,.18),0x333d47,k*.24,-.12,0,bucket);
 function makeRider(female){
  const rider=new T.Group();ski.add(rider);
  function limb(a,b,r,c){const d=V(...b).sub(V(...a)),m=add(new T.CapsuleGeometry(r,d.length(),4,8),c,0,0,0,rider);m.position.set(...a).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(V(0,1,0),d.normalize())}
@@ -288,7 +325,7 @@ const N=110,COL=9,idx=[];
 for(let i=0;i<N-1;i++)for(let j=0;j<COL-1;j++){const a=i*COL+j,b=a+COL;idx.push(a,b,a+1,a+1,b,b+1)}
 const wakeMat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
 vertexShader:`attribute vec3 wd;varying vec3 q;varying vec2 p;varying float far;void main(){q=wd;p=position.xz;vec4 m=viewMatrix*vec4(position,1.);far=length(m.xyz);gl_Position=projectionMatrix*m;}`,
-fragmentShader:`uniform float t;uniform vec3 lt;varying vec3 q;varying vec2 p;varying float far;
+fragmentShader:`uniform float t;uniform vec3 lt,sun,sunC,isl[5];varying vec3 q;varying vec2 p;varying float far;
 ${headGLSL}
 float hs(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float no(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
@@ -301,73 +338,108 @@ float dens=core*exp(-age*.75)+arm*exp(-age*.5)*.85+(1.-au)*exp(-age*1.4)*.35;
 float th=1.-clamp(dens,0.,1.);
 float foam=smoothstep(th-.12,th+.18,n+.04)*smoothstep(0.,.08,dens);
 float aqua=(1.-smoothstep(.3,.95,au))*exp(-age*.45)*.45;
-float al=max(foam*.95,aqua)*a*(1.-smoothstep(110.,260.,far));
+float edge=1.-smoothstep(.62,1.,au+(no(w*2.3+t*.4)-.5)*.45+(no(w*6.)-.5)*.2); // dijital maske hissini kıran yumuşak kenar
+float al=max(foam*.95,aqua)*a*edge*(1.-smoothstep(110.,260.,far));
 if(al<.01)discard;
 vec3 c=mix(vec3(.25,.68,.72),mix(vec3(.72,.86,.9),vec3(1.),smoothstep(.35,.8,n)),clamp(foam/(foam+aqua*.6+.001),0.,1.));
-c=c*lt+vec3(1.,.92,.7)*beam(vec3(p.x,0.,p.y))*.35;
+float shore=1e3;for(int i=0;i<5;i++)shore=min(shore,length(p-isl[i].xy)-isl[i].z);
+float shl=1.-smoothstep(2.,18.,shore+(n-.5)*5.);
+c=mix(c,c*vec3(.74,1.,.95),shl*.8);al*=(1.-.3*shl)*mix(.45,1.,smoothstep(0.,4.,shore+(n-.5)*3.));
+vec3 W=vec3(p.x,0.,p.y);float dusk=smoothstep(.55,.8,sunC.r-sunC.b);
+c=c*lt+sunC*dusk*pow(max(dot(normalize(W.xz-cameraPosition.xz),normalize(sun.xz)),0.),4.)*.38*smoothstep(.3,.9,n);
+c+=mix(vec3(1.,.82,.52),vec3(.55,.78,1.),smoothstep(8.,36.,length(W-hp)))*beam(W)*(.3+.3*n);
 gl_FragColor=vec4(c,al);}`});
 function makeWake(){const g=new T.BufferGeometry(),wp=new Float32Array(N*COL*3),wd=new Float32Array(N*COL*3);g.setIndex(idx);
 g.setAttribute('position',new T.BufferAttribute(wp,3).setUsage(T.DynamicDrawUsage));g.setAttribute('wd',new T.BufferAttribute(wd,3).setUsage(T.DynamicDrawUsage));g.setDrawRange(0,0);
 const mesh=new T.Mesh(g,wakeMat);mesh.frustumCulled=false;mesh.renderOrder=1;scene.add(mesh);return{g,wp,wd,mesh,trail:[],tr:0}}
-function wakePoint(w,x,z,fx,fz,a,dt){const np={x:x-fx*1.6,z:z-fz*1.6,rx:-fz,rz:fx,a,age:0};
+function wakePoint(w,x,z,fx,fz,a,dt){const np={x:x-fx*1.6,z:z-fz*1.6,rx:-fz,rz:fx,a,age:0,n:R()*6.28};
 w.tr+=dt;if(w.tr>.055||w.trail.length<2){w.tr=0;w.trail.unshift(np);if(w.trail.length>N)w.trail.pop()}else w.trail[0]=np}
 function drawWake(k,dt){const{trail,wp,wd,g}=k;
-trail.forEach((q,i)=>{if(i)q.age+=dt;const w=.7+2.6*Math.sqrt(q.age)+q.age*1.1,al=q.a*(1-sm(.6,1,i/(N-1)))*(1-sm(3.5,6,q.age));
-for(let j=0;j<COL;j++){const u=j/(COL-1)*2-1,x=q.x+q.rx*w*u,z=q.z+q.rz*w*u,o=(i*COL+j)*3;wp[o]=x;wp[o+1]=waveH(x,z,t)+.11;wp[o+2]=z;wd[o]=u;wd[o+1]=q.age;wd[o+2]=al}});
-g.setDrawRange(0,Math.max(0,trail.length-1)*(COL-1)*6);g.attributes.position.needsUpdate=g.attributes.wd.needsUpdate=true}
+trail.forEach((q,i)=>{if(i){q.age+=dt;const c=waterFlow(q.x,q.z,t);q.x+=c.x*dt;q.z+=c.z*dt}const br=Math.min(.35,q.age*.25),w=.7+2.6*Math.sqrt(q.age)+q.age*1.1,al=q.a*(1-sm(.6,1,i/(N-1)))*(1-sm(3.5,6,q.age));
+const lo=i>35||Math.hypot(q.x-P.x,q.z-P.z)>70,at=u=>waveH(q.x+q.rx*w*u,q.z+q.rz*w*u,t),hl=lo?[at(-1),at(0),at(1)]:null;
+for(let j=0;j<COL;j++){const u=j/(COL-1)*2-1,v=w*u*(Math.abs(u)>.6?1+br*Math.sin(q.n*3+u*2):1),x=q.x+q.rx*v,z=q.z+q.rz*v,o=(i*COL+j)*3;wp[o]=x;wp[o+1]=(lo?(u<0?lerp(hl[0],hl[1],u+1):lerp(hl[1],hl[2],u)):waveH(x,z,t))+.11;wp[o+2]=z;wd[o]=u;wd[o+1]=q.age;wd[o+2]=al}});
+g.setDrawRange(0,Math.max(0,trail.length-1)*(COL-1)*6);g.attributes.position.needsUpdate=g.attributes.wd.needsUpdate=true;
+for(k.bub=(k.bub||0)+dt*55;k.bub>=1;k.bub--){const q=trail[(R()*Math.min(trail.length,45))|0];if(!q||q.a<.25||Math.hypot(q.x-P.x,q.z-P.z)>60)continue;
+const w=(.7+2.6*Math.sqrt(q.age)+q.age*1.1)*(R()<.5?-1:1)*(.72+R()*.3),x=q.x+q.rx*w,z=q.z+q.rz*w;
+emit(x,waveH(x,z,t)+.13,z,0,0,0,2,.07+R()*R()*.2);const o=parts[si];o.m=o.l=.8+R()*1.4}}
 const myWake=makeWake();
 const SN=14000,parts=Array.from({length:SN},()=>({p:V(0,-99,0),v:V(),l:0,m:1,r:0,k:0}));let si=0;
 const sg=new T.BufferGeometry(),sp=new Float32Array(SN*3).fill(-99),sv=new Float32Array(SN*3),sd=new Float32Array(SN*3);
 for(const[n,a]of[['position',sp],['vel',sv],['dat',sd]])sg.setAttribute(n,new T.BufferAttribute(a,3).setUsage(T.DynamicDrawUsage));
-const SU={px:{value:500},asp:{value:1},cv:{value:V()},lt:U.lt};
+const SU={px:{value:500},asp:{value:1},cv:{value:V()},lt:U.lt,sun:U.sun,sunC:U.sunC,isl:U.isl,hp:U.hp,hd:U.hd,hon:U.hon};
 const spray=new T.Points(sg,new T.ShaderMaterial({uniforms:SU,transparent:true,depthWrite:false,
-vertexShader:`attribute vec3 vel;attribute vec3 dat;uniform float px,asp;uniform vec3 cv;varying vec2 dir;varying float al,kd,th;
-void main(){mat4 m=projectionMatrix*viewMatrix;vec4 a=m*vec4(position,1.),b=m*vec4(position+(vel-cv)*.028,1.);
+vertexShader:`attribute vec3 vel;attribute vec3 dat;uniform float px,asp;uniform vec3 cv;varying vec2 dir;varying float al,kd,th,sd;varying vec3 wp;
+void main(){wp=position;sd=vel.x;mat4 m=projectionMatrix*viewMatrix;vec4 a=m*vec4(position,1.),b=m*vec4(position+(vel-cv)*.028,1.);
 float s=dat.x*px/max(a.w,.5),L=0.;dir=vec2(0,1);
-if(dat.z<.5&&b.w>.1){vec2 d=(b.xy/b.w-a.xy/a.w)*vec2(asp,1);float l=length(d);if(l>.0001){dir=d/l;L=min(l*px*.5,s*4.);}}
-al=dat.y*(dat.z<.5?mix(.6,1.,s/max(s+L,.001)):1.);kd=dat.z;th=s/max(s+L,.001);gl_PointSize=clamp(s+L,1.5,64.);gl_Position=a;}`,
-fragmentShader:`uniform vec3 lt;varying vec2 dir;varying float al,kd,th;
+if(dat.z<.5&&b.w>.1){vec2 d=(b.xy/b.w-a.xy/a.w)*vec2(asp,1);float l=length(d);if(l>.0001){dir=d/l;L=min(min(l*px*.5,s*3.5),max(0.,90.-s));}}
+al=dat.y*(dat.z<.5?mix(.6,1.,s/max(s+L,.001)):1.);kd=dat.z;th=s/max(s+L,.001);
+al*=clamp((s+L)/1.5,.35,1.)*smoothstep(.35,1.6,a.w); // uzakta yumuşak sön, kameranın dibinde bloklaşma
+gl_PointSize=clamp(s+L,1.5,96.);gl_Position=a;}`,
+fragmentShader:headGLSL+`
+uniform vec3 lt,sun,sunC,isl[5];varying vec2 dir;varying float al,kd,th,sd;varying vec3 wp;
+float hs(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+float no(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
 void main(){vec2 q=(gl_PointCoord-.5)*vec2(2,-2);float a;vec3 c;
 if(kd<.5){vec2 u=vec2(dot(q,vec2(dir.y,-dir.x))/th,dot(q,dir));float r=length(u);if(r>1.)discard;
 c=mix(vec3(.8,.91,.95),vec3(.97,.99,1.),smoothstep(.3,.85,r));c+=.45*smoothstep(.35,0.,length(u-vec2(-.3,.3)));a=smoothstep(1.,.55,r)*mix(.6,.95,smoothstep(.2,.8,r));}
-else{if(kd>1.5)q.y*=2.6;float r=length(q);if(r>1.)discard;c=vec3(.93,.97,1.);a=(1.-r)*(1.-r);}
-gl_FragColor=vec4(c*lt,a*al);}`}));spray.frustumCulled=false;spray.renderOrder=2;scene.add(spray);
+else if(kd>1.5){q.y*=2.6;float r=length(q);if(r>1.)discard;float age=clamp((kd-2.)/.9,0.,1.);
+float n=no(q*3.2+vec2(mod(sd,37.),mod(sd*.37,29.)));c=vec3(.95,.98,1.);
+a=(1.-smoothstep(.45,1.,r))*smoothstep(age*.8-.2,age*.8+.12,n);} // yaşlandıkça delinip dantelleşen köpük
+else{float r=length(q);if(r>1.)discard;c=vec3(.93,.97,1.);a=(1.-r)*(1.-r);}
+float fa=1.;
+if(kd>1.5){float shore=1e3;for(int i=0;i<5;i++)shore=min(shore,length(wp.xz-isl[i].xy)-isl[i].z);
+float shl=1.-smoothstep(2.,18.,shore);c=mix(c,c*vec3(.74,1.,.95),shl*.8);fa=1.-.3*shl;}
+float dusk=smoothstep(.55,.8,sunC.r-sunC.b),back=pow(max(dot(normalize(wp-cameraPosition),sun),0.),5.);
+float rim=smoothstep(.2,.9,length(q)*2.),b=beam(wp)*(1.-smoothstep(3.,9.,wp.y));
+vec3 o=c*lt+sunC*dusk*back*(.25+.55*rim);
+o+=mix(vec3(1.,.82,.52),vec3(.55,.78,1.),smoothstep(8.,36.,length(wp-hp)))*b*(.38+.35*rim+.5*step(.86,fract(sd*7.3)));
+gl_FragColor=vec4(o,min(1.,a*al*fa*(1.+.3*b)));}`}));spray.frustumCulled=false;spray.renderOrder=2;scene.add(spray);
 // tür: 0 damla, 1 su tozu, 2 yüzey köpüğü
-function emit(x,y,z,vx,vy,vz,k=0,size=0,age=0){const o=parts[si=(si+1)%SN],j=k?1:.12+Math.hypot(vx,vy,vz)*.07;o.k=k;o.v.set(vx+(R()-.5)*j,vy+(R()-.5)*j,vz+(R()-.5)*j);
+let Q=1;const fr=new T.Frustum(),pm=new T.Matrix4(),pball=new T.Sphere(V(),2.5);
+function emit(x,y,z,vx,vy,vz,k=0,size=0,age=0){if(!k&&Q<1&&R()>Q)return;const o=parts[si=(si+1)%SN],j=k?1:.12+Math.hypot(vx,vy,vz)*.07;o.k=k;o.v.set(vx+(R()-.5)*j,vy+(R()-.5)*j,vz+(R()-.5)*j);
 o.p.set(x+(R()-.5)*.18+o.v.x*age,y+o.v.y*age,z+(R()-.5)*.18+o.v.z*age);
 o.r=size||(k?.45+R()*.5:.018+R()*R()*R()*.09);o.m=o.l=k?.45+R()*.5:2+R()}
 // ---- yüksekten düşme: taç, yan perdeler, su tozu, köpük ve gecikmeli su sütunu ----
 const columns=[];
-function bigSplash(x,z,p,vx,vz,a){const h=waveH(x,z,t),fx=-Math.sin(a),fz=-Math.cos(a),rx=-fz,rz=fx;
-// gövde çevresinden fışkıran taç: yana doğru daha güçlü
-for(let i=0,n=900*p;i<n;i++){const q=R()*6.28,c=Math.cos(q),sn=Math.sin(q),ox=rx*c*.8+fx*sn*1.8,oz=rz*c*.8+fz*sn*1.8;
-const out=(2+R()*R()*8)*Math.sqrt(p)*(.6+.6*Math.abs(c)),up=(2+R()*7.5)*Math.sqrt(p)*(1.1-.35*R()),dx=rx*c+fx*sn*.45,dz=rz*c+fz*sn*.45;
-emit(x+ox,h+.15,z+oz,vx*.88+dx*out,up,vz*.88+dz*out,0,.022+R()*R()*R()*.15,R()*.03)}
-// iki yana alçak ve hızlı tokat perdesi
-for(let i=0,n=350*p;i<n;i++){const k=i%2?1:-1,l=R()*2.6-1.3,out=(6+R()*7)*Math.sqrt(p);
-emit(x+rx*k*.8+fx*l,h+.1,z+rz*k*.8+fz*l,vx*.88+rx*k*out,(1+R()*3)*p,vz*.88+rz*k*out,0,.02+R()*R()*.08,R()*.03)}
-for(let i=0,n=45*p;i<n;i++){const q=R()*6.28,u=1+R()*4;emit(x+Math.cos(q)*1.3,h+.3+R(),z+Math.sin(q)*1.3,vx*.3+Math.cos(q)*u,R()*3*p,vz*.3+Math.sin(q)*u,1,.6+R()*.9*p)}
-for(let i=0,n=60*p;i<n;i++){const q=R()*6.28,d=.8+R()*3*p;emit(x+Math.cos(q)*d,h,z+Math.sin(q)*d,0,0,0,2,.25+R()*.4)}
-if(p>.35)columns.push({t:.22,x:x+vx*.12,z:z+vz*.12,p})}
-// çukur kapanınca ortadan yükselen su sütunu
-function columnStep(dt){for(let i=columns.length-1;i>=0;i--){const c=columns[i];if((c.t-=dt)>0)continue;const h=waveH(c.x,c.z,t);
-for(let j=0,n=220*c.p;j<n;j++){const q=R()*6.28,d=R()*.5,u=R();emit(c.x+Math.cos(q)*d,h+u*.6,c.z+Math.sin(q)*d,Math.cos(q)*d*2,(3+u*7)*Math.sqrt(c.p),Math.sin(q)*d*2,0,.03+(1-u)*R()*.14,R()*.08)}
+function bigSplash(x,z,p,vx,vz,a,nose=0){const h=waveH(x,z,t),fx=-Math.sin(a),fz=-Math.cos(a),rx=-fz,rz=fx,flat=1-nose,sq=Math.sqrt(p);
+// kalın damlalardan taç: düz inişte yana/arkaya geniş, burun inişinde burun çevresinde ileri fırlar
+for(let i=0,n=900*p;i<n;i++){const q=R()*6.28,c=Math.cos(q),sn=R()<nose*.7?Math.abs(Math.sin(q)):Math.sin(q),ox=rx*c*.8+fx*sn*1.8,oz=rz*c*.8+fz*sn*1.8;
+const out=(2+R()*R()*8)*sq*(.6+.6*Math.abs(c)),up=(2+R()*7.5)*sq*(1.1-.35*R()),front=Math.max(0,sn),dx=rx*c*(1-.35*nose*front)+fx*sn*.45,dz=rz*c*(1-.35*nose*front)+fz*sn*.45,push=nose*front*(4+R()*7)*sq;
+emit(x+ox,h+.15,z+oz,vx*.88+dx*out+fx*push,up,vz*.88+dz*out+fz*push,0,.022+R()*R()*R()*(.08+.08*p),R()*.03)}
+// düz/kıçtan iniş: iki yana ve geriye alçak perde
+for(let i=0,n=420*p*flat;i<n;i++){const k=i%2?1:-1,l=R()*2.6-1.6,out=(6+R()*7)*sq,back=R()*5*sq;
+emit(x+rx*k*.8+fx*l,h+.1,z+rz*k*.8+fz*l,vx*.88+rx*k*out-fx*back,(1+R()*3)*p,vz*.88+rz*k*out-fz*back,0,.02+R()*R()*.08,R()*.03)}
+// ince su tozu: büyük atlayışta belirgin, küçük inişte az
+for(let i=0,n=70*p*p;i<n;i++){const q=R()*6.28,u=1+R()*4;emit(x+Math.cos(q)*1.3+fx*nose*1.2,h+.3+R(),z+Math.sin(q)*1.3+fz*nose*1.2,vx*.3+Math.cos(q)*u,R()*3*p,vz*.3+Math.sin(q)*u,1,.45+R()*(.3+p))}
+// köpük halkası: boyutu ve ömrü şiddete bağlı
+for(let i=0,n=80*p;i<n;i++){const q=R()*6.28,d=.8+R()*3*p;emit(x+Math.cos(q)*d,h+.14,z+Math.sin(q)*d,0,0,0,2,.18+R()*.45*p);const o=parts[si];o.m=o.l=.6+R()*(.5+2.2*p)}
+if(p>.35)columns.push({t:.22,x,z,p,vx:vx*.5,vz:vz*.5})}
+// çukur kapanınca yükselen su sütunu, jetskinin momentumuyla ileri kayar
+const look=V();
+function columnStep(dt){for(let i=columns.length-1;i>=0;i--){const c=columns[i],k=Math.exp(-dt*2);c.x+=c.vx*dt;c.z+=c.vz*dt;c.vx*=k;c.vz*=k;if((c.t-=dt)>0)continue;const h=waveH(c.x,c.z,t);
+for(let j=0,n=220*c.p;j<n;j++){const q=R()*6.28,d=R()*.5,u=R();emit(c.x+Math.cos(q)*d,h+u*.6,c.z+Math.sin(q)*d,c.vx+Math.cos(q)*d*2,(3+u*7)*Math.sqrt(c.p),c.vz+Math.sin(q)*d*2,0,.03+(1-u)*R()*.14,R()*.08)}
 columns.splice(i,1)}}
 function thud(p){if(!ac||mute)return;const n=ac.sampleRate*.9|0,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(R()*2-1)*Math.pow(1-i/n,3);
 const src=ac.createBufferSource(),lf=ac.createBiquadFilter(),g=ac.createGain();src.buffer=b;lf.type='lowpass';lf.frequency.value=1400;g.gain.value=.55*Math.min(1,p);src.connect(lf).connect(g).connect(master);src.start()}
-function drops(dt){columnStep(dt);const born=[];parts.forEach((o,i)=>{let al=0,sz=0;if(o.l>0){o.l-=dt;const q=clamp(o.l/o.m,0,1),v=o.v;
+function drops(dt){columnStep(dt);sheetStep(dt);const born=[];cam.updateMatrixWorld();fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));let n=0;parts.forEach((o,i)=>{let al=0,sz=0,seen=false;if(o.l>0){o.l-=dt;const q=clamp(o.l/o.m,0,1),v=o.v;
 if(o.k<2){// hava direnci hızın karesiyle artar, küçük damla daha çabuk yavaşlar
-v.multiplyScalar(o.k?Math.exp(-dt*2.6):1/(1+(.0025/o.r)*v.length()*dt));v.y-=(o.k?1.5:9.81)*dt;o.p.addScaledVector(v,dt)}
-const h=waveH(o.p.x,o.p.z,t);
+{const wind=wx.wind||0,rx=v.x-wind,f=o.k?Math.exp(-dt*3):1/(1+(.0025/o.r)*Math.hypot(rx,v.y,v.z)*dt); // direnç havaya (rüzgâra) göre
+v.x=wind+rx*f;v.y*=f;v.z*=f}
+v.y-=(o.k?1.5:9.81)*dt;o.p.addScaledVector(v,dt)}
+const ex=o.p.x-cam.position.x,ez=o.p.z-cam.position.z,d2=ex*ex+ez*ez;seen=d2<8100&&!(o.k==0&&o.r<.04&&d2>2025)&&fr.intersectsSphere((pball.center.copy(o.p),pball));
+if(!seen&&o.k==0&&o.p.y<-2)o.l=0;
+const h=seen&&(o.k==2||(o.k==0&&v.y<0&&o.p.y<3.6))?waveH(o.p.x,o.p.z,t):-99;
 if(o.k==0&&v.y<0&&o.p.y<h){// suya çarpma: küçük sekme damlaları ve köpük
-if(o.r>.05&&v.y<-3&&R()<.35)born.push([o.p.x,h+.05,o.p.z,v.x*.3,-v.y*(.15+R()*.2),v.z*.3]);
+if(o.r>.05&&v.y<-3&&R()<Math.min(.5,-v.y*.04))born.push([o.p.x,h+.05,o.p.z,v.x*.3,-v.y*(.15+R()*.2),v.z*.3]);
 if(o.r>.055&&R()<.6){o.k=2;o.r*=4;o.m=o.l=.5+R()*.6;v.set(0,0,0)}else o.l=0}
-if(o.k==2)o.p.y=h+.14;
-sz=o.k==1?o.r*(2.6-1.6*q):o.k==2?o.r*(1.8-q):o.r;al=o.k==0?.9*Math.min(1,q*3):o.k==1?.24*q:.65*q}
-if(o.l<=0){al=0;o.p.y=-99}
-sp.set([o.p.x,o.p.y,o.p.z],i*3);sv.set([o.v.x,o.v.y,o.v.z],i*3);sd.set([sz,al,o.k],i*3)});
+if(o.k==2&&seen){const w=waterFlow(o.p.x,o.p.z,t);o.p.x+=w.x*dt;o.p.z+=w.z*dt;o.p.y=h+.14}
+sz=o.k==1?o.r*(2.6-1.6*q):o.k==2?o.r*(1+1.8*(1-q)):o.r;al=o.k==0?.9*Math.min(1,q*3):o.k==1?.24*q:.62*Math.min(1,q*2.2)*(1+clamp(h*.35,0,.35))}
+if(o.l<=0){o.p.y=-99;return}
+if(!seen)return;
+const j=n++*3;sp[j]=o.p.x;sp[j+1]=o.p.y;sp[j+2]=o.p.z;sv[j]=o.k==2?i:o.v.x;sv[j+1]=o.v.y;sv[j+2]=o.v.z;sd[j]=sz;sd[j+1]=al;sd[j+2]=o.k==2?2+.9*(1-clamp(o.l/o.m,0,1)):o.k});
+sg.setDrawRange(0,n);
 for(const b of born)emit(...b,0,.014+R()*.014);
-for(const n in sg.attributes)sg.attributes[n].needsUpdate=true}
+for(const k in sg.attributes){const a=sg.attributes[k],c=Math.max(1,n)*3;if(a.addUpdateRange){a.clearUpdateRanges();a.addUpdateRange(0,c)}else a.updateRange.count=c;a.needsUpdate=true}}
 // ---- ses ----
 let ac,master,o1,o2,lp,eg,wgain,mute=false;
 function audio(){if(ac){ac.resume();return}const A=window.AudioContext||window.webkitAudioContext;if(!A)return;ac=new A();master=ac.createGain();master.gain.value=mute?0:1;master.connect(ac.destination);
@@ -423,14 +495,76 @@ const P=V(0,0,0),vel=V();let yaw=0,vy=0,air=false,airT=0,pitch=0,roll=0,shake=0,
 const camP=V(0,4,9);
 const acc={acc:0};
 // kıçtan çıkan beyaz köpükler: suda kalır, yayılır, birkaç saniyede söner
-function foamTrail(o,px,pz,fx,fz,sp,dt){o.foam=(o.foam||0)+dt*Math.min(sp,22)*9;for(;o.foam>=1;o.foam--){const side=(R()-.5)*1.8,b=1.7+R()*sp*dt,x=px-fx*b-fz*side,z=pz-fz*b+fx*side;
+function foamTrail(o,px,pz,fx,fz,sp,dt){o.foam=(o.foam||0)+dt*Math.min(sp,22)*9*(.6+.7*(o.T===undefined?1:o.T));for(;o.foam>=1;o.foam--){const side=(R()-.5)*1.8,b=1.7+R()*sp*dt,x=px-fx*b-fz*side,z=pz-fz*b+fx*side;
 emit(x,waveH(x,z,t)+.15,z,0,0,0,2,.2+R()*R()*.55);const q=parts[si];q.m=q.l=2+R()*2}}
-function sideSpray(o,px,pz,h,fx,fz,fwd,s,vx,vz,dt){const rx=-fz,rz=fx;
+// fışkıran suya gövde noktasının dönme hızı (ω×r) ve suyun akıntısı eklenir
+// ---- hacimli su perdeleri: balistik düğümlerden örülen kavisli şeritler ----
+const SHN=32,SHR=4,sheets=new Set(),shIdx=[];
+for(let i=0;i<SHN-1;i++)for(let j=0;j<SHR-1;j++){const a=i*SHR+j,b=a+SHR;shIdx.push(a,b,a+1,b,b+1,a+1)}
+const shMat=new T.ShaderMaterial({uniforms:{lt:U.lt},transparent:true,depthWrite:false,side:T.DoubleSide,
+vertexShader:`attribute vec4 d;varying vec4 q;void main(){q=d;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
+fragmentShader:`uniform vec3 lt;varying vec4 q;
+float hs(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+float no(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
+void main(){ // q: boy koordinatı, kökten uca 0..1, yaş, güç
+float age=q.z,str=q.w;
+float n=no(vec2(q.x*1.7,q.y*3.-age*2.))*.65+no(vec2(q.x*5.3,q.y*9.-age*5.))*.35;
+float hole=age*.75+q.y*q.y*.45-.12; // uca ve yaşa doğru parçalanır
+float a=smoothstep(hole-.1,hole+.14,n)*str*(1.-age)*(1.-.35*q.y);
+gl_FragColor=vec4(mix(vec3(.72,.88,.93),vec3(.98,.99,1.),smoothstep(.35,.8,n+q.y*.3))*lt,a*.8);}`});
+function makeSheet(){const g=new T.BufferGeometry(),pos=new Float32Array(SHN*SHR*3),d=new Float32Array(SHN*SHR*4);g.setIndex(shIdx);
+g.setAttribute('position',new T.BufferAttribute(pos,3).setUsage(T.DynamicDrawUsage));g.setAttribute('d',new T.BufferAttribute(d,4).setUsage(T.DynamicDrawUsage));
+const mesh=new T.Mesh(g,shMat);mesh.frustumCulled=false;mesh.renderOrder=2;scene.add(mesh);const o={g,pos,d,mesh,nodes:[],tm:0,len:0,idle:0};sheets.add(o);return o}
+// her karede: kanadın başı jetskinin burnuna bağlı kalır, eski düğümler kendi balistiğiyle uçar
+function feedSheet(o,key,k,x,y,z,fx,fz,vx,vz,out,up,str,dt){let sh=o[key];if(!sh||sh.dead)sh=o[key]=makeSheet();
+const rx=-fz,rz=fx,pts=[];for(let j=0;j<SHR;j++){const u=j/(SHR-1),w=out*u*(1-.2*u),uy=up*Math.sin(u*2.1);
+pts.push([x+rx*k*.25*u,y+.05+.12*u,z+rz*k*.25*u,vx*.86+rx*k*w-fx*u*1.5,uy,vz*.86+rz*k*w-fz*u*1.5])}
+const node={pts,age:0,str,l:sh.len};sh.idle=0;sh.tm+=dt;
+if(sh.tm>.022||sh.nodes.length<2){sh.tm=0;sh.len+=.5;sh.nodes.unshift(node);if(sh.nodes.length>SHN)sh.nodes.pop()}else sh.nodes[0]=node}
+function sheetStep(dt){for(const sh of sheets){if((sh.idle+=dt)>1){scene.remove(sh.mesh);sh.g.dispose();sh.dead=true;sheets.delete(sh);continue}
+const{nodes,pos,d}=sh,drag=Math.exp(-dt*.9);
+nodes.forEach((n,i)=>{if(i||sh.idle>dt*1.5){n.age+=dt;for(const p of n.pts){p[3]*=drag;p[5]*=drag;p[4]-=9.81*dt;p[0]+=p[3]*dt;p[1]+=p[4]*dt;p[2]+=p[5]*dt}}
+const age=Math.min(1,n.age/.65);
+n.pts.forEach((p,j)=>{const a=(i*SHR+j)*3;pos[a]=p[0];pos[a+1]=p[1];pos[a+2]=p[2];d.set([n.l,j/(SHR-1),age,n.str],(i*SHR+j)*4)})});
+sh.g.setDrawRange(0,Math.max(0,nodes.length-1)*(SHR-1)*6);sh.g.attributes.position.needsUpdate=sh.g.attributes.d.needsUpdate=true}}
+function mover(px,pz,w){const c=waterFlow(px,pz,t);return(x,y,z,vx,vy,vz,k=0,size=0,age=0)=>k==2?emit(x,y,z,vx,vy,vz,k,size,age):
+emit(x,y,z,vx-w*(z-pz)+c.x,vy,vz+w*(x-px)+c.z,k,size,age)}
+const ROOSTER=1; // kıçtaki jet kuyruğu yoğunluğu: 0 = kapalı
+// kıç/nozul, yatan kenar ve savrulma spreyleri (yalnız kendi jetskimiz)
+function hullSpray(o,h,fx,fz,fwd,s,gas,dt){const spit=mover(P.x,P.z,wy);const rx=-fz,rz=fx,vx=vel.x,vz=vel.z,
+at=(a,b,y)=>[P.x+fx*a+rx*b,h+y,P.z+fz*a+rz*b],many=(key,rate,fn)=>{o[key]=(o[key]||0)+rate*dt;for(;o[key]>=1;o[key]--)fn(R()*dt)};
+// nozul çıkışında havalanıp geri düşen köpüklü su yatağı
+if(o.T>.5&&jet>.5&&fwd>.5)many('bed',170*o.T*clamp(fwd/8,.35,1),age=>{const q=R()*2-1,b=R()*.5;
+spit(...at(-1.95-b,q*.32,.12),vx*.35+rx*q*1.4-fx*(1+R()*2),1.2+R()*R()*2.8,vz*.35+rz*q*1.4-fz*(1+R()*2),0,.025+R()*R()*.085,age);
+if(R()<.16)spit(...at(-2.2-R()*1.3,q*.7,.14),0,0,0,2,.22+R()*.38)});
+// hava yutunca kesik kesik köpürür
+if(gas&&(o.vent||jet<.5)&&fwd>3)many('vt',120,age=>{const q=R()*2-1;if(R()<.6)spit(...at(-1.9-R(),q*.6,.2),vx*.7+R()*3-1.5,1+R()*3,vz*.7+R()*3-1.5,R()<.3?1:0,0,age);else spit(...at(-1.9-R()*2,q,.14),0,0,0,2,.3+R()*.5)});
+if(o.T>.5&&fwd>3)many('rt',260*ROOSTER*clamp(fwd/18,0,1)*o.T,age=>{const v=8+fwd*.45,el=.25+R()*.14,back=v*Math.cos(el);
+spit(...at(-1.95-fwd*age,0,.3),vx-fx*back,v*Math.sin(el),vz-fz*back,0,.02+R()*R()*.07,age)});
+if(braking>.3&&Math.abs(fwd)>.3)many('bk',(90+Math.abs(fwd)*14)*braking,age=>{const k=R()<.5?-1:1,f=2+R()*4;
+spit(...at(-1.8,k*(.3+R()*.5),.2),vx*.9+fx*f+rx*k*R()*3,.6+R()*2.2,vz*.9+fz*f+rz*k*R()*3,0,.02+R()*R()*.08,age);
+if(R()<.18){spit(...at(-1.6-R(),k*R()*1.1,.14),0,0,0,2,.25+R()*.45)}});
+if(o.bank>.2&&Math.abs(s)>.25&&fwd>7)many('bn',o.bank*Math.abs(s)*fwd*22,age=>{const k=s>0?1:-1,a=R()*2.2-1.3,out=5+fwd*(.12+R()*.08);
+spit(...at(a-fwd*age,k*.72,.08),vx*.85+rx*k*out,.6+R()*1.6,vz*.85+rz*k*out,0,.018+R()*R()*.035,age)});
+if(o.slip>.15)many('sl',o.slip*220,age=>{const k=s>0?-1:1,a=-.6-R()*1.1;
+spit(...at(a,k*(.6+R()*.4),.15),vx*.7+rx*k*(2+R()*5),1+R()*3,vz*.7+rz*k*(2+R()*5),0,.025+R()*R()*.11,age);
+if(R()<.2)spit(...at(a,k*(.8+R()),.14),0,0,0,2,.3+R()*.5);if(R()<.04)spit(...at(a,k,.4),vx*.5+rx*k*3,1+R(),vz*.5+rz*k*3,1)})}
+function sideSpray(o,px,pz,h,fx,fz,fwd,s,vx,vz,dt){const spit=mover(px,pz,o.wy||0);
+{const base=sm(5,15,fwd),cv=Math.max(o.slip||0,(o.bank||0)*Math.abs(s)),pl=o.plunge||0;
+for(const k of[-1,1]){const outer=clamp(1-k*s*(.6+cv),.3,2),str=clamp(base*(.55+.3*pl+.25*(outer-1)),0,1);
+feedSheet(o,k<0?'shL':'shR',k,px+fx*.7-fz*k*.58,h,pz+fz*.7+fx*k*.58,fx,fz,vx,vz,(1.5+fwd*.13)*Math.sqrt(outer)*(1+pl*.4),(1.6+fwd*.09)*Math.sqrt(outer)*(1+pl*.5),str,dt)}}
+const carve=Math.max(o.slip||0,(o.bank||0)*Math.abs(s)),plunge=o.plunge||0;
+// dalga yararken burnun iki yanından öne-dışa fışkıran su
+o.bow=(o.bow||0)+dt*plunge*Math.min(fwd,22)*55;for(;o.bow>=1;o.bow--){const k=R()<.5?-1:1,age=R()*dt,a=1.2+R()*.6-fwd*age,out=2+fwd*(.1+R()*.12);
+spit(px+fx*a-fz*k*.45,h+.25,pz+fz*a+fx*k*.45,vx*(.95+R()*.15)-fz*k*out,2+R()*(2+fwd*.14)+(o.rise||0)*.5,vz*(.95+R()*.15)+fx*k*out,0,.02+R()*R()*.09,age)}
+// sert virajda dış tarafta su tozu bulutu
+if(R()<carve*fwd*dt*2.2){const k=s>0?-1:1;spit(px-fz*k*1.3-fx*.5,h+.4,pz+fx*k*1.3-fz*.5,vx*.65-fz*k*4,1.2+R()*2,vz*.65+fx*k*4,1,.5+R()*.6)}
+const rx=-fz,rz=fx;
 // yan su perdeleri: burnun iki yanından çıkar, jetskiyle birlikte ilerleyip dışa açılır
-o.acc+=dt*Math.min(fwd,22)*110;for(;o.acc>=1;o.acc--){const k=R()<clamp(.5-s*.3,.2,.8)?-1:1,w=clamp(1-k*s*.8,.4,1.8),out=(1.2+fwd*(.08+R()*.14))*w,age=R()*dt,l=R()*1.7-.4,c=.8+R()*.15;
-emit(px+rx*k*.75+fx*(l-fwd*age),h+.2,pz+rz*k*.75+fz*(l-fwd*age),vx*c+rx*k*out,(1.2+fwd*.17*R())*Math.sqrt(w),vz*c+rz*k*out,0,.018+R()*R()*.065,age)}
+o.acc+=dt*Math.min(fwd,22)*80*(1+carve*.7+plunge*.4);for(;o.acc>=1;o.acc--){const k=R()<clamp(.5+s*(.18+.2*carve),.1,.9)?-1:1,w=clamp(1-k*s*(.8+carve*.6),.35,2.4),out=(1.2+fwd*(.08+R()*.14))*w,age=R()*dt,l=R()*1.7-.4,c=.8+R()*.15;
+spit(px+rx*k*.75+fx*(l-fwd*age),h+.2,pz+rz*k*.75+fz*(l-fwd*age),vx*c+rx*k*out,(1.2+fwd*.17*R())*Math.sqrt(w),vz*c+rz*k*out,0,.018+R()*R()*.065,age)}
 // yanlarda köpüklü su tozu
-if(R()<fwd*dt*2){const k=R()<.5?-1:1;emit(px+rx*k*1.1,h+.3,pz+rz*k*1.1,vx*.7+rx*k*2,1+R(),vz*.7+rz*k*2,1)}
+if(R()<fwd*dt*2){const k=R()<.5?-1:1;spit(px+rx*k*1.1,h+.3,pz+rz*k*1.1,vx*.7+rx*k*2,1+R(),vz*.7+rz*k*2,1)}
 }
 // ---- adada yürüme ----
 let foot=null;
@@ -450,7 +584,7 @@ u.legs[0].rotation.x=a;u.legs[1].rotation.x=-a;u.arms[0].rotation.x=-a*.8;u.arms
 const shore=()=>!air&&vel.length()<4&&ISLH.find(i=>Math.hypot(P.x-i.x,P.z-i.z)<i.r+6);
 function getOff(i){let dx=i.x-P.x,dz=i.z-P.z;const d=Math.hypot(dx,dz);dx/=d;dz/=d;let x=P.x,z=P.z;
 for(let n=0;n<80&&i.hAt(x,z)<.15;n++){x+=dx*.25;z+=dz*.25}
-foot={p:V(x,i.hAt(x,z),z),yaw:Math.atan2(-dx,-dz),g:makeWalker(isFemale)};vel.set(0,0,0);vy=0;air=false;airT=0;L.x=L.y=0;
+foot={p:V(x,i.hAt(x,z),z),yaw:Math.atan2(-dx,-dz),g:makeWalker(isFemale)};vel.set(0,0,0);vy=0;wp=wr=wy=0;ventHold=ventT=ventCd=0;plane=braking=0;bucket.rotation.x=-1.6;jet=1;surge=dry=0;air=false;airT=0;L.x=L.y=0;
 $('gas').textContent='İleri';$('brk').textContent='Geri'}
 function getOn(){scene.remove(foot.g);foot=null;L.x=L.y=0;$('gas').textContent='Gaz';$('brk').textContent='Fren'}
 $('isl').onclick=()=>{if(foot){if(Math.hypot(foot.p.x-P.x,foot.p.z-P.z)<8)getOn()}else{const i=shore();if(i)getOff(i)}};
@@ -472,6 +606,25 @@ ski.position.copy(P);ski.rotation.set(pitch,yaw,roll);SU.cv.value.set(0,0,0);rpm
 wakePoint(myWake,P.x,P.z,fx,fz,0,dt);
 if(ac){eg.gain.value=0;wgain.gain.value=lerp(wgain.gain.value,.02,dt*4)}
 return 0}
+// çok noktalı kaldırma: [ileri, sağ, ağırlık payı] — merkez, burun, kıç, sol, sağ
+const HULL=[[0,0,.28],[1.4,0,.2],[-1.4,0,.2],[0,-.6,.16],[0,.6,.16]];
+let wp=0,wr=0; // yunuslama ve yalpa açısal hızları
+let slip=0,bank=0,ventHold=0,ventT=0,ventCd=0,plane=0,braking=0,jet=1,wy=0,surge=0,dry=0; // su girişi doluluğu, sapma hızı, yeniden kavrama itişi
+function buoyancy(dt,fx,fz,s,gas,fwd){const rx=-fz,rz=fx,n=4,k=dt/n,lean=-s*.58*clamp(fwd/14,0,1);
+const water=HULL.map(([a,b])=>{const x=P.x+fx*a+rx*b,z=P.z+fz*a+rz*b,h=waveH(x,z,t);return[h,clamp((h-waveH(x-vel.x*dt,z-vel.z*dt,t-dt))/dt,-9,9)]}); // yükseklik, dalganın gövdeye göre yükselme hızı
+let maxD=-9,hit=0,noseD=0;
+for(let j=0;j<n;j++){let F=-12,Tp=0,Tr=0,wet=0;
+HULL.forEach(([a,b,w],i)=>{const[h,hv]=water[i],d=h-(P.y+a*Math.sin(pitch)+b*Math.sin(roll)),q=clamp((d+.12)/.12,0,1),vp=vy+a*wp+b*wr;
+if(j==0){maxD=Math.max(maxD,d);if(q>0)hit=Math.max(hit,hv-vp);if(i==1)noseD=d}
+const f=w*q*Math.max(0,12+clamp(d,0,1.5)*38-(vp-hv)*5);F+=f;Tp+=f*a;Tr+=f*b;wet+=w*q});
+// sürücü: gazda burnu kaldırır, virajda yatar; havada hafif dengeler
+Tp=Tp/.9+wet*gas*(2.2*clamp(1-fwd/20,.3,1)+4*plane*(1-plane))-wet*braking*(fwd>1?3.5*clamp(fwd/10,0,1):.7)+(1-wet)*((clamp(vy*.03,-.25,.2)-pitch)*2.5-wp*.6);
+Tr=Tr/.2+wet*lean*22+(1-wet)*((lean-roll)*4-wr*1.5);
+F+=wet*(plane*3-(1-plane)*2.2); // kayma kaldırışı / gömülme
+Tp-=wet*wp*1.2;Tr-=wet*wr*1.4; // suda çırpınma sönümü
+vy+=F*k;wp+=Tp*k;wr+=Tr*k;P.y+=vy*k;pitch=clamp(pitch+wp*k,-.8,.8);roll=clamp(roll+wr*k,-.9,.9)}
+const id=waveH(P.x-fx*1.1,P.z-fz*1.1,t)-(P.y-1.1*Math.sin(pitch));jet=clamp((id+.45)/.2,0,1);
+return{h:water[0][0],hv:water[0][1],maxD,hit,noseD}}
 let jumpT=0,foamAcc=0;
 function step(dt){
 const s=clamp((C.useTilt?C.tilt:C.steer)+(K.KeyD||K.ArrowRight?1:0)-(K.KeyA||K.ArrowLeft?1:0),-1,1);
@@ -479,35 +632,59 @@ const gas=C.gas||K.KeyW||K.ArrowUp||K.Space?1:0,brk=C.brk||K.KeyS||K.ArrowDown?1
 let fx=-Math.sin(yaw),fz=-Math.cos(yaw),rx=-fz,rz=fx;
 let fwd=vel.x*fx+vel.z*fz,side=vel.x*rx+vel.z*rz;
 const wet=!air;
-yaw-=s*dt*(wet?.45+1.35*clamp(Math.abs(fwd)/14,0,1):.5)*(fwd<-.5?-1:1)*(gas||Math.abs(fwd)>1?1:0);
-if(wet){fwd+=(gas*17-brk*(fwd>0?16:6))*dt;fwd-=fwd*(.16+Math.abs(fwd)*.018+Math.abs(s)*.12)*dt;side*=Math.exp(-dt*2.3)}else{fwd*=1-dt*.03}
-fwd=clamp(fwd,-6,28);
+// su jeti: itki yalnızca gaz varken ve alttaki su girişi sudayken üretilir
+// hava yutma: sert dönüş .3 sn sürerse .35 sn boşa döner, ardından 2 sn bekleme (kare hızından bağımsız)
+ventT=Math.max(0,ventT-dt);ventCd=Math.max(0,ventCd-dt);ventHold=Math.abs(s)>.85&&fwd>19&&gas&&!air?ventHold+dt:0;
+if(ventHold>.3&&!ventCd){ventT=.35;ventCd=2.35;ventHold=0}
+const vent=ventT>0;
+const grip=vent?jet*.3:jet,T=gas*grip,rev=brk&&fwd<1?.5*grip:0,v01=clamp(Math.abs(fwd)/14,0,1);
+if(grip<.3)dry+=dt;else{if(dry>.15&&gas){surge=.35;shake=Math.max(shake,.35)}dry=0}
+surge=Math.max(0,surge-dt);
+// dönüş nozuldan gelir: gaz yoksa jetski neredeyse düz kayar
+const turnRate=s*(T*(1.15+.65*v01)+rev*1.1+(1-Math.max(T,rev))*.09*v01*(wet?1:0))*(fwd<-.5?-1:1);
+wy=lerp(wy,turnRate,1-Math.exp(-dt*(wet?6:1.5)));yaw-=wy*dt;
+side-=s*(T*5)*dt; // kıç dışa savrulur, burun içe döner
+// planing: ~27 km/sa üstünde gövde su üstüne çıkar, sürtünme azalır
+plane=lerp(plane,sm(5,9.5,Math.abs(fwd)),1-Math.exp(-dt*3));braking=lerp(braking,brk,1-Math.exp(-dt*9));
+// omurga tutuşu: içe yatış kenarı suya saplar; yatış yetmezse kıç savrulur
+const fwx=-Math.sin(yaw),fwz=-Math.cos(yaw),wroll=Math.atan2(waveH(P.x-fwz*.8,P.z+fwx*.8,t)-waveH(P.x+fwz*.8,P.z-fwx*.8,t),1.6);
+bank=clamp(-(roll-wroll)*Math.sign(s)/.4,0,1);const demand=Math.abs(wy*fwd)/36;slip=plane*clamp((demand-bank-.25)*2.5,0,1)*clamp((fwd-14)/5,0,1);
+const keel=lerp(2.3,5+9*bank,plane)*(1-slip)+2*slip;
+if(wet){fwd+=(T*17*(1+surge*1.8)-(brk&&fwd>.3?(8+Math.min(fwd,20)*.5)*(.3+.7*grip):0)-(rev&&fwd<=.3?5*rev:0))*dt;
+fwd-=fwd*(lerp(.55,.14,plane)+Math.abs(fwd)*.018+Math.abs(s)*.1)*dt;
+const lost=Math.abs(side)*(1-Math.exp(-dt*keel));side*=Math.exp(-dt*keel);if(fwd>0)fwd+=lost*.35*plane*bank*(1-slip); // oyuk virajda hız korunur
+wy+=Math.sign(wy)*slip*1.4*dt}else{fwd*=1-dt*.03}
+fwd=clamp(fwd,-3.5,28);
 vel.x=fx*fwd+rx*side;vel.z=fz*fwd+rz*side;
-// kaldırma kuvveti: yüzeyin yüksekliği ve yükselme hızı
-const h0=waveH(P.x,P.z,t-dt),x1=P.x+vel.x*dt,z1=P.z+vel.z*dt;P.x=x1;P.z=z1;
-const h=waveH(x1,z1,t),hv=(h-h0)/dt,depth=h-P.y;
-vy-=12*dt;
-if(depth>-.08){const jumped=jumpT>.18;jumpT=0;if(jumped){const pow=clamp((hv-vy)/6,.3,1.3);if(pow>.08){bigSplash(P.x,P.z,pow,vel.x,vel.z,yaw);shake=Math.min(1.2,pow);vel.multiplyScalar(1-.22*Math.min(1,pow));thud(pow)}}
-vy+=(12+clamp(depth,0,1.5)*38)*dt;vy-=(vy-hv)*(1-Math.exp(-dt*5))}
-P.y+=vy*dt;if(P.y<h-.7){P.y=h-.7;vy=Math.max(vy,hv)}
-air=P.y>h+.22;airT=air?airT+dt:0;if(air)jumpT+=dt;
+const flow=waterFlow(P.x,P.z,t),sl=waveSlope(P.x,P.z,t);
+if(wet){vel.x-=clamp(sl.x,-.6,.6)*5*dt;vel.z-=clamp(sl.z,-.6,.6)*5*dt} // yokuş aşağı hızlanır, yukarı yavaşlar
+P.x+=(vel.x+(wet?flow.x:0))*dt;P.z+=(vel.z+(wet?flow.z:0))*dt;
+const noseIn=Math.atan2(waveH(P.x+fx*1.4,P.z+fz*1.4,t)-waveH(P.x-fx*1.4,P.z-fz*1.4,t),2.8)-pitch; // + = burun suya dönük
+const B=buoyancy(dt,fx,fz,s,gas,fwd),h=B.h;
+// su vuruntusu: sert iniş dikey hızı söndürür, hafif sektirir, ileri hızı yer
+if(B.maxD>-.08){const jumped=jumpT>.18;jumpT=0;if(jumped){const pow=clamp(B.hit/6,.3,1.3),nose=clamp(noseIn*2,0,1);
+vy=B.hv+clamp(B.hit,0,9)*.16;wp*=.6;wr*=.6;vel.multiplyScalar(1-Math.min(.28,pow*(.09+.15*nose)));
+bigSplash(P.x,P.z,pow,vel.x,vel.z,yaw,nose);shake=Math.min(1.2,pow);thud(pow)}}
+if(B.noseD>.45)vel.multiplyScalar(Math.exp(-Math.min(B.noseD-.45,.6)*.45*dt)); // dalgaya gömülen burun frenler
+if(P.y<h-.9){P.y=h-.9;vy=Math.max(vy,B.hv)}
+air=B.maxD<-.15;airT=air?airT+dt:0;if(air)jumpT+=dt;
 for(const[x,z,r]of ISL){const dx=P.x-x,dz=P.z-z,d=Math.hypot(dx,dz);if(d<r+2){P.x=x+dx/d*(r+2);P.z=z+dz/d*(r+2);if(vel.length()>7)shake=.6;vel.multiplyScalar(.9)}}
-// eğim: dalganın burun/kıç ve sağ/sol yüksekliği
 fx=-Math.sin(yaw);fz=-Math.cos(yaw);rx=-fz;rz=fx;
-const H=(a,b)=>waveH(P.x+fx*a+rx*b,P.z+fz*a+rz*b,t);
-const tp=air?clamp(vy*.06,-.45,.4):Math.atan2(H(1.4,0)-H(-1.4,0),2.8)+gas*.07*clamp(1-fwd/20,.3,1);
-const tr=-s*.5*clamp(fwd/14,0,1)+(air?0:Math.atan2(H(0,.8)-H(0,-.8),1.6));
-pitch=lerp(pitch,tp,1-Math.exp(-dt*(air?2.5:8)));roll=lerp(roll,tr,1-Math.exp(-dt*6));
 ski.position.copy(P);ski.rotation.set(pitch,yaw,roll);activeRider.rotation.z=-s*.12;activeRider.position.x=s*.08;
 // sprey ve iz
 SU.cv.value.set(vel.x,0,vel.z);
+acc.slip=slip;acc.bank=bank;acc.plunge=air?0:clamp(clamp((B.noseD-.1)/.6,0,1)+clamp(-vy/4,0,.6),0,1);
+acc.rise=clamp(B.hv-vy,0,6);
+acc.T=T*(1+surge);acc.vent=vent;acc.wy=wy;
+if(!air)hullSpray(acc,h,fx,fz,fwd,s,gas,dt);
 if(wet&&fwd>2)sideSpray(acc,P.x,P.z,h,fx,fz,fwd,s,vel.x,vel.z,dt);
 if(!air&&Math.abs(fwd)>2)foamTrail(acc,P.x,P.z,fx,fz,Math.abs(fwd),dt);
-wakePoint(myWake,P.x,P.z,fx,fz,wet?clamp((Math.abs(fwd)-1)/12,0,1):0,dt);
+wakePoint(myWake,P.x,P.z,fx,fz,wet?clamp((Math.abs(fwd)-1)/12*(.7+.3*T)+braking*.3,0,1):0,dt);
 // kapılar
 lapT+=dt;const g=gates[gate];if(Math.hypot(P.x-g.position.x,P.z-g.position.z)<7){gate++;if(ac){const o=ac.createOscillator(),v=ac.createGain();o.frequency.value=600+gate*90;v.gain.setValueAtTime(.15,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.5);o.connect(v).connect(master);o.start();o.stop(ac.currentTime+.5)}
 if(gate==8){gate=0;laps++;best=best?Math.min(best,lapT):lapT;lapT=0}}
-rpm=lerp(rpm,gas*(air?1.25:.55+fwd/60),1-Math.exp(-dt*5));
+bucket.rotation.x=-1.6*(1-braking);
+rpm=lerp(rpm,brk&&!gas?.35:gas*(jet<.4?1.55:.55+fwd/60),1-Math.exp(-dt*5));
 if(ac){const fr=48+rpm*120;o1.frequency.value=fr;o2.frequency.value=fr*.505;lp.frequency.value=350+rpm*1500;eg.gain.value=.035+rpm*.045;wgain.gain.value=lerp(wgain.gain.value,air?.008:.02+Math.abs(fwd)*.004,dt*4)}
 return fwd}
 // ---- yunus: çok nadir atlar ----
@@ -651,13 +828,17 @@ if(e.target.closest('#joy,#gas,#brk,#isl,#ayar,#menu,#tools,#times,#wx')){taps=0
 taps=e.timeStamp-tapT<500?taps+1:1;tapT=e.timeStamp;
 if(taps>=3){taps=0;document.body.classList.toggle('sine')}
 },true);
+let good=0;
 function loop(now){requestAnimationFrame(loop);const dt=clamp((now-last)/1000,.001,.033);last=now;if(paused){syncMe();ren.render(scene,cam);return}
 t+=dt;U.t.value=t;
 const fwd=foot?walkStep(dt):step(dt);
 islButton();
 syncMe();updateRemotes(dt);
 // yavaş cihazda çözünürlüğü düşür
-fps=lerp(fps,dt,.03);if((fpsT+=dt)>3&&fps>.022&&ratio>1){ratio=Math.max(1,ratio-.3);ren.setPixelRatio(ratio);resize();fpsT=0}
+fps=lerp(fps,dt,.03);if((fpsT+=dt)>2){const K2=KAL[kal],top=Math.min(devicePixelRatio,K2.max,Math.sqrt(K2.px/(innerWidth*innerHeight))),low=Math.min(K2.min,top);let nr=Math.min(ratio,top);
+if(fps>.022){if(nr>low)nr=Math.max(low,nr-.2);else Q=Math.max(K2.q*.5,Q-.15);good=-4}
+else if(fps<.018){if(++good>2){if(Q<K2.q)Q=Math.min(K2.q,Q+.15);else nr=Math.min(top,nr+.1);good=0}}else good=Math.min(good,0);
+if(Math.abs(nr-ratio)>.01){ratio=nr;ren.setPixelRatio(ratio);resize()}fpsT=0}
 drawWake(myWake,dt);
 dolphinStep(dt);timeStep(dt);weatherStep(dt);whaleStep(dt);fishStep(dt);
 drops(dt);SU.asp.value=cam.aspect;SU.px.value=ren.domElement.height/(2*Math.tan(cam.fov*Math.PI/360));
@@ -673,7 +854,7 @@ cam.position.copy(camP).add(V((R()-.5)*shake,(R()-.5)*shake,0));
 if(view==2)cam.lookAt(camP.x+cx*10*Math.cos(L.y),camP.y-.7-10*Math.sin(L.y),camP.z+cz*10*Math.cos(L.y));
 else{const a=8*clamp(1-L.y/.7,0,1);cam.lookAt(F.x+cx*a,F.y+(foot?1.5:1.1),F.z+cz*a)}
 cam.fov=lerp(cam.fov,(cam.aspect<1?78:62)+Math.max(0,fwd)*.6,dt*4);cam.updateProjectionMatrix();
-sea.position.set(Math.round(P.x/3)*3,0,Math.round(P.z/3)*3);sky.position.copy(cam.position);
+sea.position.set(Math.round(P.x/1.6)*1.6,0,Math.round(P.z/1.6)*1.6);sky.position.copy(cam.position);
 const to=g.position,ang=Math.atan2(-(to.x-P.x),-(to.z-P.z))-yaw,a=Math.atan2(Math.sin(ang),Math.cos(ang));
 $('spd').textContent=Math.round(vel.length()*3.6);
 $('info').innerHTML=`Kapı ${gate+1}/8 ${a>.35?'◀':a<-.35?'▶':'▲'} ${Math.round(Math.hypot(to.x-P.x,to.z-P.z))} m<br>Tur ${laps+1} · ${lapT.toFixed(1)} sn${best?'<br>En iyi '+best.toFixed(1)+' sn':''}<br>Online ${onlineCount}`;
@@ -681,5 +862,11 @@ if(foot)$('info').innerHTML=`Jetski ${Math.round(Math.hypot(foot.p.x-P.x,foot.p.
 ren.render(scene,cam)}
 // ilk konum yayınla (P/yaw hazır olduktan sonra)
 setTimeout(()=>syncMe(true),500);
+function setKalite(k){const o=KAL[k],yeni=k!=kal;kal=k;try{localStorage.setItem('egeKalite',k)}catch(e){}
+Q=o.q;good=0;fpsT=0;ratio=Math.min(devicePixelRatio,o.max,Math.sqrt(o.px/(innerWidth*innerHeight)));ren.setPixelRatio(ratio);resize();
+if(yeni){sea.geometry.dispose();sea.geometry=makeSea(o.sea);Object.assign(sea.material.defines,{RIPD:o.rip.toFixed(1),CAUSD:o.caus.toFixed(1),LACED:o.lace.toFixed(1)});sky.material.defines.OCT=o.oct;sea.material.needsUpdate=sky.material.needsUpdate=true}
+for(const b of document.querySelectorAll('[data-k]'))b.classList.toggle('on',b.dataset.k==k)}
+for(const b of document.querySelectorAll('[data-k]'))b.onclick=()=>setKalite(b.dataset.k);
+setKalite(kal);
 requestAnimationFrame(loop);
 </script></body></html>
