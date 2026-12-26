@@ -38,7 +38,7 @@ body.sine #ayar{display:none}
 </style></head><body>
 <button id="ayar" aria-label="Ayarlar">⚙️</button><div id="menu"><div><b>Oyun durdu · Yön kontrolü</b><button id="mJoy">🕹️ Yön çubuğu</button><button id="mWheel">📱 Direksiyon (telefonu yatır)</button><small id="mMsg"></small><small>Grafik kalitesi</small><span style="display:flex;gap:6px"><button data-k="dusuk" style="flex:1">Düşük</button><button data-k="orta" style="flex:1">Orta</button><button data-k="yuksek" style="flex:1">Yüksek</button></span><button id="mGo">▶ Devam et</button></div></div>
 <div id="hud"><div id="spd">0</div>km/sa<div id="info"></div></div>
-<div id="tools"><button id="snd">Ses: açık</button><button id="view">Kamera</button><button id="char">Karakter: Erkek</button></div>
+<div id="tools"><button id="snd">Ses: açık</button><button id="view">Kamera</button><button id="char">Karakter: Erkek</button><button id="yolcu">Yolcu: yok</button></div>
 <div id="times"><button data-v="sabah">Sabah</button><button data-v="ogle" class="on">Öğle</button><button data-v="aksam">Günbatımı</button><button data-v="gece">Gece</button></div>
 <div id="flash"></div><div id="wx"><button data-w="normal" class="on">Normal</button><button data-w="yagmur">Yağmurlu</button><button data-w="kar">Karlı</button><button data-w="firtina">Fırtınalı</button><button data-w="dalga">Büyük dalga</button></div>
 <button id="isl">İn</button><div id="joy"><div id="knob"></div></div><button class="p" id="brk">Fren</button><button class="p" id="gas">Gaz</button>
@@ -90,9 +90,9 @@ if(playersRef){
 function syncMe(force){
  if(!myRef||!db)return;
  const now=performance.now();if(!force&&now-netSendT<70)return;netSendT=now;
- myRef.set({x:+P.x.toFixed(2),y:+(P.y-waveH(P.x,P.z,t)).toFixed(2),z:+P.z.toFixed(2),yaw:+yaw.toFixed(3),p:+pitch.toFixed(3),r:+roll.toFixed(3),f:isFemale?1:0,t:firebase.database.ServerValue.TIMESTAMP,...(foot?{w:[+foot.p.x.toFixed(2),+foot.p.z.toFixed(2),+foot.yaw.toFixed(3)]}:{})}).catch(()=>{});
+ SKIP='me';myRef.set({x:+P.x.toFixed(2),y:+(P.y-waveH(P.x,P.z,t)).toFixed(2),z:+P.z.toFixed(2),yaw:+yaw.toFixed(3),p:+pitch.toFixed(3),r:+roll.toFixed(3),f:isFemale?1:0,t:firebase.database.ServerValue.TIMESTAMP,...(foot?{w:[+foot.p.x.toFixed(2),+foot.p.z.toFixed(2),+foot.yaw.toFixed(3)]}:{})}).catch(()=>{});
 }
-function updateRemotes(dt){
+function updateRemotes(dt){SKIP=null;
   const now=performance.now();
   onlineCount=1;
   for(const id in remotePlayers){
@@ -111,7 +111,7 @@ function updateRemotes(dt){
     rp.fwd=lerp(rp.fwd,clamp(vx*fx+vz*fz,-6,28),q);
     rp.steer=lerp(rp.steer,clamp(-(c.yaw-oyaw)/dt/1.8,-1,1),q);
     // her ekranın kendi dalgası var: jetskiyi yerel su yüzeyine oturt
-    const h=waveH(c.x,c.z,t),air=c.y>.22,H=(a,b)=>waveH(c.x+fx*a+rx*b,c.z+fz*a+rz*b,t);
+    SKIP=id;const h=waveH(c.x,c.z,t),air=c.y>.22,H=(a,b)=>waveH(c.x+fx*a+rx*b,c.z+fz*a+rz*b,t);
     const tp=air?0:Math.atan2(H(1.4,0)-H(-1.4,0),2.8)+.04;
     const tr=-rp.steer*.5*clamp(rp.fwd/14,0,1)+(air?0:Math.atan2(H(0,.8)-H(0,-.8),1.6));
     rp.pitch=lerp(rp.pitch,tp,q);rp.roll=lerp(rp.roll,tr,q);
@@ -123,6 +123,7 @@ function updateRemotes(dt){
     if(rp.w){const[wx,wz,wy]=rp.w;if(!rp.walker){rp.walker=makeWalker(rp.female);rp.walker.position.set(wx,0,wz)}
       const a=rp.walker,px=a.position.x,pz=a.position.z;a.position.x=lerp(px,wx,k);a.position.z=lerp(pz,wz,k);a.position.y=Math.max(ground(a.position.x,a.position.z),-.5);
       a.rotation.y+=Math.atan2(Math.sin(wy-a.rotation.y),Math.cos(wy-a.rotation.y))*k;swing(a,Math.hypot(a.position.x-px,a.position.z-pz),dt)}
+    SKIP=null;
     // su efektleri (uzaktakiler için çizilmez)
     const near=Math.hypot(c.x-P.x,c.z-P.z)<130;
     if(near&&!air&&rp.airT>.2)bigSplash(c.x,c.z,clamp(rp.peak/2.2,.2,1.1),vx,vz,c.yaw,clamp(-rp.pitch*3,0,1));
@@ -136,26 +137,62 @@ function updateRemotes(dt){
   }
 }
 // ---- DALGALAR: [yönX, yönZ, sıklık, genlik, hız]. Hem fizik hem shader bunu kullanır ----
-const W=[[1,.25,.115,.62,1.15],[.35,1,.19,.34,1.5],[-.7,.7,.31,.15,1.9],[.9,-.6,.55,.07,2.6]].map(([x,z,k,a,s])=>{const l=Math.hypot(x,z);return[x/l,z/l,k,a,s]});
+// sakin dalgalar + yalnız fırtınada büyüyen uzun/çapraz dalgalar (son değer: fırtına mı)
+const W=[[1,.25,.115,.62,1.15,0],[.35,1,.19,.34,1.5,0],[-.7,.7,.31,.15,1.9,0],[.9,-.6,.55,.07,2.6,0],
+ [.8,.75,.07,.3,.83,1],[1,-.45,.16,.14,1.25,1],[.15,1,.27,.07,1.62,1]].map(([x,z,k,a,s,f])=>{const l=Math.hypot(x,z);return[x/l,z/l,k,a,s,f]});
 let AMP=1;
-const GQ=.8,SHOAL_MIN=.12,SHOAL_W=45; // Gerstner dikliği, kıyı sönümü (JS ve shader ortak)
-// sığlık: ada kıyısına 45 m kala dalga yumuşakça söner
-function shoal(x,z){let m=1;for(const[ix,iz,r]of ISL){const u=Math.min(1,Math.max(0,(Math.hypot(x-ix,z-iz)-r)/SHOAL_W));m=Math.min(m,SHOAL_MIN+(1-SHOAL_MIN)*u*u*(3-2*u))}return m}
-// (x0,z0) su parçacığının yatay kayması: tepelerde sıkışır, çukurlarda açılır
+const GQ=.8,SHOAL_MIN=.12,SHOAL_W=32; // Gerstner dikliği, kıyı sönümü (JS ve shader ortak)
+const firtina=()=>Math.min(1,Math.max(0,(AMP-1)/1.4));
+const yumusak=(a,b,v)=>{const u=Math.min(1,Math.max(0,(v-a)/(b-a)));return u*u*(3-2*u)};
+function kiyi(x,z){let d=1e3;for(const[ix,iz,r]of ISL)d=Math.min(d,Math.hypot(x-ix,z-iz)-r);return d}
+function shoal(x,z){return SHOAL_MIN+(1-SHOAL_MIN)*yumusak(0,SHOAL_W,kiyi(x,z))}
+// kıyıya yaklaşan dalga kısa bir kuşakta yükselip dikleşir
+const dikKusak=d=>yumusak(5,15,d)*(1-yumusak(20,42,d));
+const boy=(x,z)=>AMP*shoal(x,z)*(1+.3*firtina()*dikKusak(kiyi(x,z)));
+// faz: fırtınada dalga sırtları zamanla kıvrılır (yön sapması, düzensizlik)
+const faz=(x,z,t,i)=>{const[dx,dz,k,,s]=W[i];return(x*dx+z*dz)*k+t*s+firtina()*1.3*Math.sin((z*dx-x*dz)*.045+t*.23+i*2.1)};
+const genlik=i=>W[i][3]*(W[i][5]?firtina():1);
 const D={x:0,z:0};
-function disp(x,z,t,m){D.x=D.z=0;for(const[dx,dz,k,a,s]of W){const c=GQ*a*m*Math.cos((x*dx+z*dz)*k+t*s);D.x+=dx*c;D.z+=dz*c}}
-function waveH(x,z,t){const m=AMP*shoal(x,z);let px=x,pz=z;for(let i=0;i<2;i++){disp(px,pz,t,m);px=x-D.x;pz=z-D.z}
-const mh=AMP*shoal(px,pz);
-let h=0;for(const[dx,dz,k,a,s]of W){const q=.5+.5*Math.sin((px*dx+pz*dz)*k+t*s);h+=a*(2*Math.pow(q,1.7)-.8)}return h*mh}
+function disp(x,z,t,m){D.x=D.z=0;const g=GQ*(1+.35*firtina());for(let i=0;i<W.length;i++){const c=g*genlik(i)*m*Math.cos(faz(x,z,t,i));D.x+=W[i][0]*c;D.z+=W[i][1]*c}}
+function baseW(x,z,t){const m=boy(x,z);let px=x,pz=z;for(let n=0;n<3;n++){disp(px,pz,t,m);px=x-D.x;pz=z-D.z}
+const us=1.7+.6*firtina()+.5*dikKusak(kiyi(px,pz));
+let h=0;for(let i=0;i<W.length;i++){const q=.5+.5*Math.sin(faz(px,pz,t,i));h+=genlik(i)*(2*Math.pow(q,us)-.8)}return h*boy(px,pz)}
 // yüzey eğimi (türev): normal = (-x, 1, -z)
 function waveSlope(x,z,t){const e=.6;return{x:(waveH(x+e,z,t)-waveH(x-e,z,t))/(2*e),z:(waveH(x,z+e,t)-waveH(x,z-e,t))/(2*e)}}
-// suyun yörünge hızı + dalganın ilerlediği yöne hafif net sürüklenme
-function waterFlow(x,z,t){const m=AMP*shoal(x,z);let u=0,v=0;for(const[dx,dz,k,a,s]of W){const o=-GQ*a*m*s*Math.sin((x*dx+z*dz)*k+t*s)-2*a*a*m*m*k*s;u+=dx*o;v+=dz*o}return{x:u,z:v}}
+// suyun yörünge hızı + net sürüklenme; fırtınada tepelerde yatay hareket güçlenir
+function waterFlow(x,z,t){const m=boy(x,z),g=GQ*(1+.9*firtina());let u=0,v=0;for(let i=0;i<W.length;i++){const[dx,dz,k,,s]=W[i],a=genlik(i),o=-g*a*m*s*Math.sin(faz(x,z,t,i))-2*a*a*m*m*k*s;u+=dx*o;v+=dz*o}return{x:u,z:v}}
 const f=n=>n.toFixed(5);
+const dalgaTerim=fn=>W.map(([x,z,k,a,s,st],i)=>{const faz=`dot(p,vec2(${f(x)},${f(z)}))*${f(k)}+t*${f(s)}+sf*1.3*sin((p.y*${f(x)}-p.x*${f(z)})*.045+t*.23+${f(i*2.1)})`;return fn(x,z,`${f(a)}${st?'*sf':''}`,faz)}).join('');
 const waveGLSL=`uniform float amp;uniform vec3 isl[5];
-float shoal(vec2 p){float m=1.;for(int i=0;i<5;i++)m=min(m,mix(${f(SHOAL_MIN)},1.,smoothstep(0.,${f(SHOAL_W)},length(p-isl[i].xy)-isl[i].z)));return m;}
-vec2 disp(vec2 p,float t){vec2 d=vec2(0.);${W.map(([x,z,k,a,s])=>`d+=vec2(${f(x)},${f(z)})*${f(GQ*a)}*cos(dot(p,vec2(${f(x)},${f(z)}))*${f(k)}+t*${f(s)});`).join('')}return d*amp*shoal(p);}
-float baseH(vec2 p,float t){float h=0.;${W.map(([x,z,k,a,s])=>`h+=${f(a)}*(2.*pow(.5+.5*sin(dot(p,vec2(${f(x)},${f(z)}))*${f(k)}+t*${f(s)}),1.7)-.8);`).join('')}return h*amp*shoal(p);}`;
+float kiyi(vec2 p){float d=1000.;for(int i=0;i<5;i++)d=min(d,length(p-isl[i].xy)-isl[i].z);return d;}
+float dikKusak(float d){return smoothstep(5.,15.,d)*(1.-smoothstep(20.,42.,d));}
+float firtina(){return clamp((amp-1.)/1.4,0.,1.);}
+float boy(vec2 p){float d=kiyi(p);return amp*mix(${f(SHOAL_MIN)},1.,smoothstep(0.,${f(SHOAL_W)},d))*(1.+.3*firtina()*dikKusak(d));}
+vec2 disp(vec2 p,float t){float sf=firtina();vec2 d=vec2(0.);${dalgaTerim((x,z,a,q)=>`d+=vec2(${f(x)},${f(z)})*${f(GQ)}*${a}*cos(${q});`)}return d*(1.+.35*sf)*boy(p);}
+float baseH(vec2 p,float t){float sf=firtina(),us=1.7+.6*sf+.5*dikKusak(kiyi(p)),h=0.;${dalgaTerim((x,z,a,q)=>`h+=${a}*(2.*pow(.5+.5*sin(${q}),us)-.8);`)}return h*boy(p);}`;
+
+// ---- SU ETKİLEŞİMİ: gövde basıncı, iz dalgaları, kırılan dalga ----
+const NS=40,SRC=new Float32Array(NS*4).fill(-99),SAHIP=[],BOT=new Float32Array(16),KIR=[];let srcNo=0,SKIP=null,BOTID=[];
+function ixH(x,z,t){let h=0;
+ for(let i=0;i<NS;i++){const j=i*4,age=t-SRC[j+2];if(age<0||age>3.5||SAHIP[i]===SKIP)continue;
+  const dx=x-SRC[j],dz=z-SRC[j+1],d2=dx*dx+dz*dz,r=.8+4.5*age;if(d2>(r+3)**2)continue;
+  const q=(Math.sqrt(d2)-r)/1.1;h+=SRC[j+3]*(1-age/3.5)*(.16*Math.exp(-q*q)-.2*Math.exp(-d2/2-age*1.5))}
+ for(let i=0;i<4;i++){const j=i*4,k=BOT[j+3];if(!k||BOTID[i]===SKIP)continue;
+  const dx=x-BOT[j],dz=z-BOT[j+1];if(dx*dx+dz*dz>36)continue;
+  const s=Math.sin(BOT[j+2]),c=Math.cos(BOT[j+2]),a=-dx*s-dz*c,b=dx*c-dz*s,yan=Math.abs(b)-(.7+(1.6-a)*.22);
+  h+=k*(.38*Math.exp(-((a-1.9)**2+b*b)/.5)+.22*Math.exp(-yan*yan/.12-((a+.5)/2.2)**4)-.28*Math.exp(-b*b/.6-(a+.4)**2/3)+.4*Math.exp(-((a+3.4)**2)/1.2-b*b/.5))}
+ return h}
+function kirH(x,z){let h=0;for(const k of KIR){const dx=x-k.x,dz=z-k.z,f=dx*k.dx+dz*k.dz,y=-dx*k.dz+dz*k.dx;
+ if(Math.abs(f)<6&&Math.abs(y)<9)h+=k.h*.7*Math.exp(-((f+1)**2)/5)*Math.max(0,1-(y/9)**2)}return h}
+function waveH(x,z,t){return baseW(x,z,t)+ixH(x,z,t)+kirH(x,z)}
+const ixGLSL=`uniform vec4 src[${NS}],bot[4];
+float ixH(vec2 p){float h=0.;
+for(int i=0;i<${NS};i++){vec4 S=src[i];float age=t-S.z;if(age<0.||age>3.5)continue;vec2 d=p-S.xy;float d2=dot(d,d),r=.8+4.5*age;if(d2>(r+3.)*(r+3.))continue;
+float q=(sqrt(d2)-r)/1.1;h+=S.w*(1.-age/3.5)*(.16*exp(-q*q)-.2*exp(-d2/2.-age*1.5));}
+for(int i=0;i<4;i++){vec4 B=bot[i];vec2 d=p-B.xy;if(B.w==0.||dot(d,d)>36.)continue;
+float s=sin(B.z),c=cos(B.z),a=-d.x*s-d.y*c,b=d.x*c-d.y*s,yn=abs(b)-(.7+(1.6-a)*.22),m=(a+.5)/2.2;
+h+=B.w*(.38*exp(-((a-1.9)*(a-1.9)+b*b)/.5)+.22*exp(-yn*yn/.12-m*m*m*m)-.28*exp(-b*b/.6-(a+.4)*(a+.4)/3.)+.4*exp(-(a+3.4)*(a+3.4)/1.2-b*b/.5));}
+return h;}`;
 // ---- sahne ----
 // grafik kalitesi: max/min çözünürlük, piksel bütçesi, damla oranı, deniz ağı, ayrıntı mesafeleri
 const KAL={dusuk:{max:.75,min:.55,px:5e5,q:.3,sea:70,rip:1,caus:0,lace:0,oct:2},orta:{max:1.1,min:.75,px:14e5,q:.6,sea:110,rip:70,caus:60,lace:50,oct:3},yuksek:{max:2,min:.85,px:4e6,q:1,sea:150,rip:190,caus:180,lace:120,oct:5}};
@@ -197,11 +234,13 @@ if(md>0.&&r<1.){float cr=fbm(q*2.3+4.)*.65+fbm(q*6.)*.35;vec3 mc=mix(vec3(.55,.5
 else c=mix(c,sunC*1.25+.15,smoothstep(.99925,.99945,md)*step(0.,n.y));
 gl_FragColor=vec4(c,1.);}`}));scene.add(sky);
 function makeSea(n){const seaG=new T.PlaneGeometry(600,600,n,n).rotateX(-Math.PI/2);
-const a=seaG.attributes.position,warp=v=>{const u=v/300;return 300*(.4*u+.6*u*u*u)};for(let i=0;i<a.count;i++){a.setX(i,warp(a.getX(i)));a.setZ(i,warp(a.getZ(i)))}return seaG}
+const a=seaG.attributes.position,warp=v=>{const u=v/300;return 300*(.2*u+.8*u*u*u)};for(let i=0;i<a.count;i++){a.setX(i,warp(a.getX(i)));a.setZ(i,warp(a.getZ(i)))}return seaG}
+U.src={value:SRC};U.bot={value:BOT};
+U.refT={value:null};U.rmat={value:new T.Matrix4()};U.ron={value:0};U.golge={value:new T.Vector4()};
 const sea=new T.Mesh(makeSea(KAL[kal].sea),new T.ShaderMaterial({defines:{RIPD:KAL[kal].rip.toFixed(1),CAUSD:KAL[kal].caus.toFixed(1),LACED:KAL[kal].lace.toFixed(1)},uniforms:U,
-vertexShader:`uniform float t;varying vec3 w;varying vec2 q0;${waveGLSL}
-void main(){vec4 p=modelMatrix*vec4(position,1.);q0=p.xz;p.y=baseH(q0,t);p.xz+=disp(q0,t);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
-fragmentShader:`uniform float t,night,rain;uniform vec3 tint,lt,carp[32];varying vec3 w;varying vec2 q0;${waveGLSL}${skyGLSL}${headGLSL}
+vertexShader:`uniform float t;varying vec3 w;varying vec2 q0;${waveGLSL}${ixGLSL}
+void main(){vec4 p=modelMatrix*vec4(position,1.);q0=p.xz;p.y=baseH(q0,t);p.xz+=disp(q0,t);p.y+=ixH(p.xz);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
+fragmentShader:`uniform float t,night,rain;uniform vec3 tint,lt,carp[32];varying vec3 w;varying vec2 q0;${waveGLSL}${ixGLSL}${skyGLSL}${headGLSL}
 float hs(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float no(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
 float rip(vec2 p,float d){vec2 r=vec2(dot(p,vec2(.97,.243)),dot(p,vec2(-.243,.97))*.55);
@@ -209,8 +248,10 @@ return no(r*.8+t*vec2(.82,.1))*.55+mix(.14,no(r*1.9-t*vec2(1.15,.3))*.28,1.-smoo
 float cell(vec2 p){vec2 i=floor(p),f=fract(p);float m=1.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(float(x),float(y)),o=.5+.4*sin(t*.9+6.28*vec2(hs(i+g),hs(i+g+19.7)));m=min(m,length(g+o-f));}return m;}
 float halka(vec2 p){vec2 i=floor(p),f=fract(p)-.5;if(hs(i+7.3)>rain)return 0.;
 vec2 o=(vec2(hs(i),hs(i+3.1))-.5)*.3;float a=fract(t*1.5+hs(i+11.9));return (1.-smoothstep(.015,.065,abs(length(f-o)-a*.32)))*(1.-a);}
+uniform sampler2D refT;uniform mat4 rmat;uniform float ron;uniform vec4 golge;
 void main(){vec2 p=w.xz;float h=baseH(q0,t),e=.3;
-vec3 n=vec3(h-baseH(q0+vec2(e,0),t),e,h-baseH(q0+vec2(0,e),t));
+float i0=ixH(p);
+vec3 n=vec3(h+i0-baseH(q0+vec2(e,0),t)-ixH(p+vec2(e,0)),e,h+i0-baseH(q0+vec2(0,e),t)-ixH(p+vec2(0,e)));
 float steep=length(n.xz)/e;
 float dist=length(cameraPosition-w),fade=1.-smoothstep(15.,180.,dist),r0=0.;
 if(dist<RIPD){r0=rip(p,dist);n.xz+=vec2(r0-rip(p+vec2(.12,0),dist),r0-rip(p+vec2(0,.12),dist))*1.5*(1.+rain*.6)*(.1+.9*fade)*(1.-smoothstep(RIPD*.75,RIPD,dist));}
@@ -219,17 +260,18 @@ vec3 v=normalize(cameraPosition-w),r=reflect(-v,n);r.y=abs(r.y);
 float shore=1e3;vec2 kyon=vec2(0.);for(int i=0;i<5;i++){float ds=length(p-isl[i].xy)-isl[i].z;if(ds<shore){shore=ds;kyon=normalize(p-isl[i].xy);}}
 float sn=no(p*.25),faz=shore*.8+t*1.6+sn*4.,bant=smoothstep(2.,6.,shore)*(1.-smoothstep(11.,19.,shore));
 n=normalize(n+vec3(kyon.x,0.,kyon.y)*cos(faz)*bant*.22); // kıyıya dikleşen kırılma dalgası
+float sig=1.-smoothstep(4.,22.,shore);n=normalize(vec3(n.x*(1.-.35*sig),n.y,n.z*(1.-.35*sig)));
 float deep=smoothstep(0.,42.,shore),crest=clamp(h*.55+.4,0.,1.);
 vec3 base=mix(vec3(.002,.065,.17),vec3(.0,.27,.4),crest);
-base=mix(vec3(.12,.78,.68),base,deep);
-r=reflect(-v,n);r.y=abs(r.y);
-base=mix(base,vec3(.46,.62,.43)*(.85+.3*no(p*.8)),(1.-smoothstep(0.,10.,shore))*.45); // berrak suda kum dibi
-float caus=dist<CAUSD?pow(1.-abs(no(p*.9+t*.6)-no(p*.9-t*.5+7.)),8.):0.;
-base+=vec3(.25,.4,.3)*caus*(1.-deep)*fade;
+base=mix(vec3(.04,.56,.56),base,deep);
 base+=vec3(0.,.38,.32)*pow(max(dot(v,-vec3(sun.x,0.,sun.z)),0.),3.)*crest*crest;
 base*=(.82+.25*max(dot(n,sun),0.))*tint;
+r=reflect(-v,n);r.y=abs(r.y);
+
 float fr=.02+.98*pow(1.-max(dot(n,v),0.),5.);
-vec3 c=mix(base,sky(r),min(fr,.85));
+vec3 c=mix(base,sky(r),min(fr,.85)*(1.-.1*(1.-smoothstep(4.,24.,shore))));
+if(ron>0.){vec4 rq=rmat*vec4(w.x,0.,w.z,1.);if(rq.w>0.){vec4 rf=texture2D(refT,clamp(rq.xy/rq.w+n.xz*.07,.001,.999));c=mix(c,pow(rf.rgb,vec3(.4545)),rf.a*clamp(fr*2.5+.3,0.,.75)*mix(.4,1.,smoothstep(3.,20.,shore)));}}
+vec2 gd=p-golge.xy;if(golge.w>0.&&dot(gd,gd)<20.){float gs=sin(golge.z),gc=cos(golge.z);vec2 q2=vec2((gd.x*gc-gd.y*gs)/.9,(-gd.x*gs-gd.y*gc)/2.1);c*=1.-golge.w*smoothstep(8.,30.,shore)*(1.-smoothstep(.4,1.3,length(q2)));}
 float sd=max(dot(r,sun),0.);
 float far=smoothstep(30.,200.,dist);
 c+=sunC*(pow(sd,mix(500.,90.,far))*mix(5.,1.2,far)+pow(sd,60.)*.25+pow(sd,14.)*.12);
@@ -239,8 +281,9 @@ float amt=smoothstep(.72,1.2,h+fn*.6);
 amt+=smoothstep(.17,.34,steep+fn*.09)*smoothstep(.1,.6,h+fn*.3)*.85*(1.-smoothstep(120.,240.,dist)); // dik dalga sırtı
 float tide=sin(t*.7+no(p*.08)*6.), wash=2.+tide*1.5; // kıyıda ileri geri yalayan köpük
 amt+=1.-smoothstep(wash*.15,wash+2.4,shore+fn*2.);
-amt+=smoothstep(.45,1.,sin(shore*1.15+t*1.9+fn*3.))*(1.-smoothstep(3.,13.,shore))*.8; // kıyıya yürüyen köpük çizgileri
+amt+=smoothstep(.45,1.,sin(shore*1.15+t*1.9+fn*3.))*(1.-smoothstep(3.,13.,shore))*.55; // kıyıya yürüyen köpük çizgileri
 amt+=pow(max(sin(faz),0.),10.)*bant*smoothstep(.25,.65,no(p*.5-t*.2))*.85; // kırılan tepe köpüğü
+amt*=smoothstep(9.,20.,shore); // sığ suda benekli köpük yok
 if(amt>.01){float lace=.55;
 if(dist<LACED)lace=mix(smoothstep(.25,.75,cell(p*1.6))*.7+smoothstep(.2,.7,cell(p*4.))*.3,.55,smoothstep(70.,120.,dist));
 float shl=1.-smoothstep(2.,18.,shore);
@@ -250,7 +293,10 @@ if(rain>.01&&dist<RIPD*.18){float hk=halka(p*1.7)+halka(p*2.3+17.4);hk*=.45;for(
 c+=vec3(.5,.62,.72)*lt*hk*.55*(1.-smoothstep(RIPD*.1,RIPD*.18,dist));}
 c+=vec3(1.,.92,.7)*beam(w)*(.16+.5*pow(max(dot(r,normalize(hp-w)),0.),8.)+.25*r0*r0);
 vec3 sk=sky(normalize(vec3(-v.x,.004,-v.z)));
-gl_FragColor=vec4(mix(c,sk,smoothstep(100.,275.,length(cameraPosition.xz-w.xz))),1.);}`}));sea.frustumCulled=false;scene.add(sea);
+float yol=(.95+max(shore,0.)*.2)/max(v.y,.2),alfa=1.-exp(-yol*(.15-.04*sig));
+alfa=max(max(alfa,fr*(.9-.3*sig)),max(smoothstep(24.,37.,shore),smoothstep(60.,140.,dist)));
+alfa=max(alfa,min(1.,pow(sd,60.)*(1.-.5*sig)+clamp(amt,0.,1.)*smoothstep(9.,20.,shore)));
+gl_FragColor=vec4(mix(c,sk,smoothstep(100.,275.,length(cameraPosition.xz-w.xz))),alfa);}`}));sea.material.transparent=true;sea.renderOrder=-1;sea.frustumCulled=false;scene.add(sea);
 // ---- adalar ve kapılar ----
 const mats={},M=(c,o)=>mats[c]||(mats[c]=new T.MeshPhongMaterial(Object.assign({color:c,shininess:60},o)));
 function add(g,c,x,y,z,par=scene){const m=new T.Mesh(g,M(c));m.position.set(x,y,z);par.add(m);return m}
@@ -343,6 +389,9 @@ function makeRider(female){
 }
 const riderM=makeRider(false),riderF=makeRider(true);riderM.name='riderM';riderF.name='riderF';riderF.visible=false;
 let activeRider=riderM,isFemale=false;
+const yolcu=makeRider(true);yolcu.visible=false;let YOLCU=false;
+// ağırlık merkezleri: u ileri(+)/geri, l sağ(+)/sol (metre); yolcu geride ve gecikmeli tepki verir
+const CG={u:0,vu:0,l:0,vl:0,u2:0,l2:0};
 // ---- köpük izi ve sprey ----
 const N=110,COL=9,idx=[];
 for(let i=0;i<N-1;i++)for(let j=0;j<COL-1;j++){const a=i*COL+j,b=a+COL;idx.push(a,b,a+1,a+1,b,b+1)}
@@ -482,6 +531,7 @@ const joy=$('joy'),move=e=>{if(e.pointerId!==joyId)return;const r=joy.getBoundin
 joy.onpointerdown=e=>{joyId=e.pointerId;joy.setPointerCapture(joyId);move(e)};joy.onpointermove=move;joy.onpointerup=joy.onpointercancel=()=>{joyId=null;C.steer=0;$('knob').style.transform=''};
 $('view').onclick=()=>{view=(view+1)%3;L.x=L.y=0};
 $('snd').onclick=()=>{mute=!mute;if(master)master.gain.value=mute?0:1;$('snd').textContent='Ses: '+(mute?'kapalı':'açık')};
+$('yolcu').onclick=()=>{YOLCU=!YOLCU;$('yolcu').textContent='Yolcu: '+(YOLCU?'var':'yok')};
 $('char').onclick=()=>{isFemale=!isFemale;activeRider=isFemale?riderF:riderM;riderM.visible=!isFemale&&view!=2;riderF.visible=isFemale&&view!=2;$('char').textContent='Karakter: '+(isFemale?'Kadın':'Erkek')};
 // telefon direksiyon: ekranın sağ-sol eksenindeki gerçek eğim açısı (dik ya da yatık tutuşta aynı)
 let sensorSeen=false,paused=false;
@@ -662,7 +712,10 @@ wakePoint(myWake,P.x,P.z,fx,fz,0,dt);
 if(ac){eg.gain.value=0;wgain.gain.value=lerp(wgain.gain.value,.02,dt*4)}
 return 0}
 // çok noktalı kaldırma: [ileri, sağ, ağırlık payı] — merkez, burun, kıç, sol, sağ
-const HULL=[[0,0,.28],[1.4,0,.2],[-1.4,0,.2],[0,-.6,.16],[0,.6,.16]];
+const HULL=[ // [ileri, sağ, ağırlık]: burun, orta, kıç ve iki kenar
+ [1.55,0,.18],[1.10,-.48,.12],[1.10,.48,.12],[.20,0,.20],[.20,-.65,.12],[.20,.65,.12],[-1.25,0,.16],[-1.15,-.50,.10],[-1.15,.50,.10]];
+{const top=HULL.reduce((a,q)=>a+q[2],0);for(const q of HULL)q[2]/=top} // toplam kaldırma eskisiyle aynı
+const A0=HULL.reduce((a,q)=>a+q[0]*q[2],0); // kaldırma merkezi: jetski düz suda eğik durmasın
 let wp=0,wr=0; // yunuslama ve yalpa açısal hızları
 let slip=0,bank=0,ventHold=0,ventT=0,ventCd=0,plane=0,braking=0,jet=1,wy=0,surge=0,dry=0; // su girişi doluluğu, sapma hızı, yeniden kavrama itişi
 // sürücü gövdesi: a = öne(-)/arkaya(+) eğim, x = yana kayma, c = diz/bel çökmesi
@@ -672,29 +725,52 @@ SR.ivme=lerp(SR.ivme,clamp((fwd-SR.hiz)/dt,-18,18),k);SR.hiz=fwd;
 const dik=air?0:clamp((vy-SR.vy)/dt,0,40);SR.vy=vy; // dalga darbesi
 SR.cv+=(-SR.c*90-SR.cv*11-dik*.12)*dt;SR.c=clamp(SR.c+SR.cv*dt,-.2,.06); // yaylı sönümleme
 SR.a=lerp(SR.a,clamp(SR.ivme*.022,-.22,.2)-clamp((fwd-9)/14,0,1)*.2,k);
-SR.x=lerp(SR.x,s*.13,k);SR.z=lerp(SR.z,-s*.17,k);
+const gz=C.gas||K.KeyW||K.ArrowUp||K.Space?1:0,hz=clamp(fwd/10,0,1);
+// gaz: geriye · fren ve ani yavaşlama: öne · viraj: içe · havada gaz/fren ile dengeleme
+const hu=air?braking*.2-gz*.18:clamp(braking*.2*hz-gz*.13-SR.ivme*.008,-.18,.2),hl=s*.24*(air?.4:.35+.65*hz);
+CG.vu+=((hu-CG.u)*70-CG.vu*13)*dt;CG.u+=CG.vu*dt;CG.vl+=((hl-CG.l)*60-CG.vl*12)*dt;CG.l+=CG.vl*dt;
+const q=1-Math.exp(-dt*4);CG.u2=lerp(CG.u2,CG.u*.6,q);CG.l2=lerp(CG.l2,CG.l*.7,q);
+SR.x=CG.l*.6;SR.z=lerp(SR.z,-s*.2,k);
 const g=activeRider,a=SR.a+SR.c*1.4,c=Math.cos(a),n=Math.sin(a); // kalça çevresinde döner
-g.rotation.set(a,0,SR.z);g.position.set(SR.x+Math.sin(SR.z)*1.05,1.05-(1.05*c-.5*n)+SR.c,.5-(1.05*n+.5*c))}
+g.rotation.set(a,0,SR.z);g.position.set(SR.x+Math.sin(SR.z)*1.05,1.05-(1.05*c-.5*n)+SR.c,.5-(1.05*n+.5*c)-CG.u);
+yolcu.visible=YOLCU&&view!=2;if(YOLCU){yolcu.rotation.set(a*.6,0,SR.z*.7);yolcu.position.set(CG.l2*.6,g.position.y,g.position.z+CG.u+.55-CG.u2)}}
 let frenAcc=0;
 function buoyancy(dt,fx,fz,s,gas,fwd){const rx=-fz,rz=fx,n=4,k=dt/n,lean=-s*.58*clamp(fwd/14,0,1);
 const water=HULL.map(([a,b])=>{const x=P.x+fx*a+rx*b,z=P.z+fz*a+rz*b,h=waveH(x,z,t);return[h,clamp((h-waveH(x-vel.x*dt,z-vel.z*dt,t-dt))/dt,-9,9)]}); // yükseklik, dalganın gövdeye göre yükselme hızı
-let maxD=-9,hit=0,noseD=0;
+let maxD=-9,hit=0,noseD=0,islak=0;
 for(let j=0;j<n;j++){let F=-12,Tp=0,Tr=0,wet=0;
 HULL.forEach(([a,b,w],i)=>{const[h,hv]=water[i],d=h-(P.y+a*Math.sin(pitch)+b*Math.sin(roll)),q=clamp((d+.12)/.12,0,1),vp=vy+a*wp+b*wr;
-if(j==0){maxD=Math.max(maxD,d);if(q>0)hit=Math.max(hit,hv-vp);if(i==1)noseD=d}
-const f=w*q*Math.max(0,12+clamp(d,0,1.5)*38-(vp-hv)*5);F+=f;Tp+=f*a;Tr+=f*b;wet+=w*q});
+if(j==0){maxD=Math.max(maxD,d);if(q>0)hit=Math.max(hit,hv-vp);if(!i)noseD=d}
+const f=w*q*Math.max(0,12+clamp(d,0,1.5)*38-(vp-hv)*5);// çarpma: nokta suya hızlı girerken yüzeyde hızın karesiyle ek tepki
+ const giris=hv-vp,carp=giris>1.2?w*Math.min(45,1.6*giris*giris)*q*(1-clamp(d/.3,0,1)):0;
+ if(!j&&giris>3.5&&q>0&&d<.25){const x=P.x+fx*a+rx*b,z=P.z+fz*a+rz*b,yan=Math.sign(b)||(R()<.5?-1:1);
+  for(let e=0;e<6;e++)emit(x,h+.08,z,rx*yan*(1+R()*3)+vel.x*.5,1+R()*giris*.5,rz*yan*(1+R()*3)+vel.z*.5,0,.02+R()*.05)}
+ const g=f+carp;F+=g;Tp+=g*(a-A0);Tr+=g*b;wet+=w*q});
 // sürücü: gazda burnu kaldırır, virajda yatar; havada hafif dengeler
-Tp=Tp/.9+wet*gas*(2.2*clamp(1-fwd/20,.3,1)+4*plane*(1-plane))-wet*braking*(fwd>1?3.5*clamp(fwd/10,0,1):.7)+(1-wet)*((clamp(vy*.03,-.25,.2)-pitch)*2.5-wp*.6);
-Tr=Tr/.2+wet*lean*22+(1-wet)*((lean-roll)*4-wr*1.5);
+Tp=Tp/1.1+wet*gas*(2.2*clamp(1-fwd/20,.3,1)+4*plane*(1-plane))-wet*braking*(fwd>1?3.5*clamp(fwd/10,0,1):.7)+(1-wet)*((clamp(vy*.03,-.25,.2)-pitch)*2.5-wp*.6);
+Tr=Tr/.27+wet*lean*22+(1-wet)*((lean-roll)*4-wr*1.5);
 F+=wet*(plane*3-(1-plane)*2.2); // kayma kaldırışı / gömülme
 Tp-=wet*wp*1.2;Tr-=wet*wr*1.4; // suda çırpınma sönümü
-Tr-=SR.x*7;Tp+=SR.a*1.8; // sürücünün ağırlık merkezi gövdeyi yatırır
+Tr-=CG.l*6+(YOLCU?CG.l2*4.5:0);          // yana verilen ağırlık gövdeyi yatırır
+Tp-=CG.u*(wet?13:7)+(YOLCU?CG.u2*8:0);    // öne yük burnu indirir, geriye yük kıçı çökertir
+Tp+=SR.a*.8;if(YOLCU){Tp+=wet*1.4;F-=wet*1.6} // arkadaki yolcunun ağırlığı // sürücünün ağırlık merkezi gövdeyi yatırır
 if(!air)Tp-=braking*clamp((fwd-4)/12,0,1)*3.5; // ani frende burun dalar
 vy+=F*k;wp+=Tp*k;wr+=Tr*k;P.y+=vy*k;pitch=clamp(pitch+wp*k,-.8,.8);roll=clamp(roll+wr*k,-.9,.9)}
 const id=waveH(P.x-fx*1.1,P.z-fz*1.1,t)-(P.y-1.1*Math.sin(pitch));jet=clamp((id+.45)/.2,0,1);
-return{h:water[0][0],hv:water[0][1],maxD,hit,noseD}}
+islak=HULL.reduce((o,[a,b,w],i)=>o+w*clamp((water[i][0]-(P.y+a*Math.sin(pitch)+b*Math.sin(roll))+.12)/.12,0,1),0);
+ return{islak,h:water[3][0],hv:water[3][1],maxD,hit,noseD}}
 let jumpT=0,foamAcc=0;
-function step(dt){
+// ---- KUVVETLER (newton, kg). Sürüş hissi buradan ayarlanır ----
+const F={kutle:380,motor:6500,dumen:1900,   // jetski+sürücü, su jeti itişi, nozulun yan bileşeni
+ surtunme:[180,40],direnc:[14,6.8],          // ileri: [suda gömülü, kayarken] doğrusal ve hızın karesi
+ egim:5.4,
+ atalet:260,kol:.47,omurga:25,        // dönme ataleti (kg·m²), nozul kuvvet kolu (m), burnu gidiş yönüne çeken tork
+ sonum:[2.6,1.8]};                   // açısal sönüm: [suda gömülü, kayarken]; küçülürse dönüş daha çok sürer                                  // dalga yokuşunun çekişi (m/s²)
+let batik=1,surf=0;
+// temas: ıslak gövde oranı (0..1). hal: 0 = gövde suyu kesiyor, 1 = kısmen dışarıda, 2 = tamamen havada
+let temas=1,hal=0,sersem=0;
+function step(dt){SKIP='me';const r=stepAsil(dt);SKIP=null;return r}
+function stepAsil(dt){
 const s=clamp((C.useTilt?C.tilt:C.steer)+(K.KeyD||K.ArrowRight?1:0)-(K.KeyA||K.ArrowLeft?1:0),-1,1);
 const gas=C.gas||K.KeyW||K.ArrowUp||K.Space?1:0,brk=C.brk||K.KeyS||K.ArrowDown?1:0;
 let fx=-Math.sin(yaw),fz=-Math.cos(yaw),rx=-fz,rz=fx;
@@ -705,13 +781,23 @@ const wet=!air;
 ventT=Math.max(0,ventT-dt);ventCd=Math.max(0,ventCd-dt);ventHold=Math.abs(s)>.85&&fwd>19&&gas&&!air?ventHold+dt:0;
 if(ventHold>.3&&!ventCd){ventT=.35;ventCd=2.35;ventHold=0}
 const vent=ventT>0;
-const grip=vent?jet*.3:jet,T=gas*grip,rev=brk&&fwd<1?.5*grip:0,v01=clamp(Math.abs(fwd)/14,0,1);
+const grip=(vent?jet*.3:jet)*(sersem>0?.5:1),T=gas*grip,rev=brk&&fwd<1?.5*grip:0,v01=clamp(Math.abs(fwd)/14,0,1);
 if(grip<.3)dry+=dt;else{if(dry>.15&&gas){surge=.35;shake=Math.max(shake,.35)}dry=0}
 surge=Math.max(0,surge-dt);
 // dönüş nozuldan gelir: gaz yoksa jetski neredeyse düz kayar
-const turnRate=s*(T*(1.15+.65*v01)+rev*1.1+(1-Math.max(T,rev))*.06*sm(4,14,Math.abs(fwd))*(wet?1:0))*(fwd<-.5?-1:1);
-wy=lerp(wy,turnRate,1-Math.exp(-dt*(wet?6:1.5)));yaw-=wy*dt;
-side-=s*(T*5)*dt; // kıç dışa savrulur, burun içe döner
+// açısal momentum: wy açısal hız; torklar ataletle ivmeye, ivme hıza dönüşür
+const I=F.atalet,geriYon=fwd<-.5?-1:1;
+let tork=0,sonum=.15;
+if(wet){
+ const nozulT=s*T*F.dumen*F.kol*(1-.45*braking*(fwd>.3?1:0))*(1+.15*bank), // fren kovası itişi böler
+  kovaT=s*rev*3.3*I, gazsizT=s*(1-Math.max(T,rev))*.18*sm(4,14,Math.abs(fwd))*I;
+ tork=(nozulT+kovaT+gazsizT)*geriYon*lerp(.6,1,temas)
+  +F.omurga*side*clamp(fwd/14,-.3,1)*(1-slip)        // omurga
+  +Math.sign(wy)*slip*1.4*I;                          // kıç savrulması
+ sonum=lerp(F.sonum[0],F.sonum[1],plane)*(1+.6*braking)*batik*(1-.3*slip)*lerp(.45,1,temas);
+}else tork=s*.25*I; // havada yalnız sürücünün ağırlığı
+wy=clamp((wy+tork/I*dt)*Math.exp(-sonum*dt),-3,3);yaw-=wy*dt;
+ // kıç dışa savrulur, burun içe döner
 // planing: ~27 km/sa üstünde gövde su üstüne çıkar, sürtünme azalır
 plane=lerp(plane,sm(5,9.5,Math.abs(fwd)),1-Math.exp(-dt*3));braking=lerp(braking,brk,1-Math.exp(-dt*9));
 // omurga tutuşu: içe yatış kenarı suya saplar; yatış yetmezse kıç savrulur
@@ -719,42 +805,56 @@ const fwx=-Math.sin(yaw),fwz=-Math.cos(yaw),wroll=Math.atan2(waveH(P.x-fwz*.8,P.
 bank=clamp(-(roll-wroll)*Math.sign(s)/.4,0,1);const demand=Math.abs(wy*fwd)/36;slip=plane*clamp((demand-bank-.25)*2.5,0,1)*clamp((fwd-14)/5,0,1);
 const keel=lerp(2.3,5+9*bank,plane)*(1-slip)+2*slip;
 nozul.rotation.z=-s*.38; // nozul dümenle döner, itkinin bir kısmı yana gider
-if(wet){fwd+=(T*17*(1+surge*1.8)*(1-.14*Math.abs(s))-(fwd>.3?braking*(8+Math.min(fwd,20)*.5)*(.3+.7*grip):0)-(rev&&fwd<=.3?5*rev*braking:0))*dt; // fren gücü kova indikçe artar
-fwd-=fwd*(lerp(.55,.14,plane)+Math.abs(fwd)*.018+Math.abs(s)*.1)*dt;
-const lost=Math.abs(side)*(1-Math.exp(-dt*keel*(1-.28*U.rain.value)));side*=Math.exp(-dt*keel*(1-.28*U.rain.value));if(fwd>0)fwd+=lost*.35*plane*bank*(1-slip); // oyuk virajda hız korunur
-wy+=Math.sign(wy)*slip*1.4*dt}else{fwd*=1-dt*.03}
+windNow=lerp(windNow,wx.wind||0,1-Math.exp(-dt*.5));
+const m=F.kutle+(YOLCU?65:0),sl=waveSlope(P.x,P.z,t),flow=waterFlow(P.x,P.z,t);
+// rüzgâr ve dalga eğimi dünya yönünde; gövde eksenlerine ayrılır
+const ruzgar=windNow*(.75+.25*Math.sin(t*.9)+.15*Math.sin(t*2.3))*(air?.12:.07)*shoal(P.x,P.z)*m;
+const egim=wet?m*(F.egim+windNow*.15):0,Wx=ruzgar-clamp(sl.x,-.6,.6)*egim,Wz=-clamp(sl.z,-.6,.6)*egim;
+const itis=wet?T*F.motor*(1+surge*1.8)*(1-.14*Math.abs(s)):0;
+const fren=wet&&fwd>.3?braking*(8+Math.min(fwd,20)*.5)*(.3+.7*grip)*m:0,geri=wet&&rev&&fwd<=.3?5*rev*braking*m:0;
+const egimF=sl.x*fx+sl.z*fz; // eksi: burun aşağı yokuş
+if(wet&&egimF<-.12&&fwd>3)surf=.7;surf=Math.max(0,surf-dt);
+const cukur=wet?clamp(-baseW(P.x,P.z,t)/Math.max(AMP,1),0,1):0;
+fwd+=(itis-fren-geri+Wx*fx+Wz*fz+m*surf*(1+2.5*firtina()))/m*dt;
+fwd/=1+cukur*(.06+.22*firtina())*dt*Math.min(1,Math.abs(fwd)/6);
+side+=(-s*T*F.dumen+Wx*rx+Wz*rz)/m*dt;
+if(wet){ // su direnci: hız büyüdükçe karesel terim baskınlaşır (kararlı, örtük çözüm)
+const c1=lerp(F.surtunme[0],F.surtunme[1],plane)*batik*lerp(.5,1,temas),c2=lerp(F.direnc[0],F.direnc[1],plane)*batik*lerp(.5,1,temas);
+fwd/=1+(c1+c2*Math.abs(fwd))*(1+Math.abs(s)*.12)/m*dt;
+const once=Math.abs(side);side/=1+(keel*lerp(.35,.85,temas)*(1-.28*U.rain.value)+.3*once)*dt; // yan kayma direnci
+if(fwd>0)fwd+=(once-Math.abs(side))*.35*plane*bank*(1-slip); // oyuk virajda hız korunur
+}else{fwd/=1+.03*dt}
 fwd=clamp(fwd,-3.5,28);
 vel.x=fx*fwd+rx*side;vel.z=fz*fwd+rz*side;
-const flow=waterFlow(P.x,P.z,t),sl=waveSlope(P.x,P.z,t);
-if(wet){vel.x-=clamp(sl.x,-.6,.6)*5*dt;vel.z-=clamp(sl.z,-.6,.6)*5*dt} // yokuş aşağı hızlanır, yukarı yavaşlar
-windNow=lerp(windNow,wx.wind||0,1-Math.exp(-dt*.5));
-vel.x+=windNow*(.75+.25*Math.sin(t*.9)+.15*Math.sin(t*2.3))*(air?.12:.07)*shoal(P.x,P.z)*dt; // ada dibinde rüzgâr kesilir // sağanaklı yan rüzgâr, parçacıklarla aynı yönde
-if(wet){const k=windNow*.15*dt;vel.x-=clamp(sl.x,-.6,.6)*k;vel.z-=clamp(sl.z,-.6,.6)*k} // sert havada dalga daha çok sürükler
 if(wet&&Math.abs(fwd)>4)izSarsinti(dt,fwd);
 P.x+=(vel.x+(wet?flow.x:0))*dt;P.z+=(vel.z+(wet?flow.z:0))*dt;
 const noseIn=Math.atan2(waveH(P.x+fx*1.4,P.z+fz*1.4,t)-waveH(P.x-fx*1.4,P.z-fz*1.4,t),2.8)-pitch; // + = burun suya dönük
-const B=buoyancy(dt,fx,fz,s,gas,fwd),h=B.h;
+const B=buoyancy(dt,fx,fz,s,gas,fwd),h=B.h;batik=clamp(1+B.maxD*.6,.7,1.35); // gömüldükçe direnç artar
 // su vuruntusu: sert iniş dikey hızı söndürür, hafif sektirir, ileri hızı yer
 if(B.maxD>-.08){const jumped=jumpT>.18;jumpT=0;if(jumped){const pow=clamp(B.hit/6,.3,1.3),nose=clamp(noseIn*2,0,1);
 SR.cv-=pow*2.6;vy=B.hv+clamp(B.hit,0,9)*.16;wp*=.6;wr*=.6;vel.multiplyScalar(1-Math.min(.28,pow*(.09+.15*nose)));
-const sertlik=1+Math.max(0,AMP-1)*.15;bigSplash(P.x,P.z,pow*sertlik,vel.x,vel.z,yaw,nose);shake=Math.min(1.6,pow*sertlik);thud(pow)}}
+const yamuk=clamp(Math.abs(roll-wroll)*1.6+nose,0,1),sertlik=(1+Math.max(0,AMP-1)*.15)*(1+.5*yamuk); // yan ya da burun üstü iniş daha sert
+if(pow*sertlik>.95){sersem=.25+.35*yamuk;vel.multiplyScalar(1-.12*yamuk)}bigSplash(P.x,P.z,pow*sertlik,vel.x,vel.z,yaw,nose);shake=Math.min(1.6,pow*sertlik);thud(pow)}}
 if(B.noseD>.45)vel.multiplyScalar(Math.exp(-Math.min(B.noseD-.45,.6)*.45*dt)); // dalgaya gömülen burun frenler
 if(P.y<h-.9){P.y=h-.9;vy=Math.max(vy,B.hv)}
-air=B.maxD<-.15;airT=air?airT+dt:0;if(air)jumpT+=dt;
-for(const[x,z,r]of ISL){const dx=P.x-x,dz=P.z-z,d=Math.hypot(dx,dz);if(d<r+2){P.x=x+dx/d*(r+2);P.z=z+dz/d*(r+2);const nx=dx/(d||1),nz=dz/(d||1),vn=vel.x*nx+vel.z*nz;
-if(vn<0){if(vn<-6)shake=.6;vel.x-=nx*vn*1.2;vel.z-=nz*vn*1.2;vel.multiplyScalar(1-Math.min(.25,-vn*.015))} // kıyıya dik hız söner, teğet hız kalır
-vel.multiplyScalar(Math.exp(-dt*.6))}}
+temas=lerp(temas,B.islak,1-Math.exp(-dt*18));
+air=B.maxD<-.1&&B.islak<.03;hal=air?2:temas<.7?1:0;
+jet=Math.min(jet,clamp(temas*2.2,0,1)); // su girişi açıktaysa motor tutunamaz
+sersem=Math.max(0,sersem-dt);airT=air?airT+dt:0;if(air)jumpT+=dt;
+adaCarp();
 fx=-Math.sin(yaw);fz=-Math.cos(yaw);rx=-fz;rz=fx;
 ski.position.copy(P);ski.rotation.set(pitch,yaw,roll);surucuStep(dt,s,fwd);
 // sprey ve iz
 SU.cv.value.set(vel.x,0,vel.z);
 acc.slip=slip;acc.bank=bank;acc.plunge=air?0:clamp(clamp((B.noseD-.1)/.6,0,1)+clamp(-vy/4,0,.6),0,1);
 acc.rise=clamp(B.hv-vy,0,6);
+if((kBekle-=dt)<0&&B.hit>2.5){kBekle=.5;kabarcik(P.x,P.z,clamp(B.hit/6,0,1),yaw)}
 acc.T=T*(1+surge);acc.vent=vent;acc.wy=wy;
-if(!air)hullSpray(acc,h,fx,fz,fwd,s,gas,dt);
-if(wet&&fwd>2)sideSpray(acc,P.x,P.z,h,fx,fz,fwd,s,vel.x,vel.z,dt);
+const sdt=dt*(hal==1?1.5:1); // sudan sıyrılırken daha çok sprey
+if(!air)hullSpray(acc,h,fx,fz,fwd,s,gas,sdt);
+if(wet&&fwd>2)sideSpray(acc,P.x,P.z,h,fx,fz,fwd,s,vel.x,vel.z,sdt);
 if(!air&&Math.abs(fwd)>2)foamTrail(acc,P.x,P.z,fx,fz,Math.abs(fwd),dt);
-wakePoint(myWake,P.x,P.z,fx,fz,wet?clamp((Math.abs(fwd)-1)/12*(.7+.3*T)+braking*.3,0,1):0,dt);
+wakePoint(myWake,P.x,P.z,fx,fz,wet?clamp((Math.abs(fwd)-1)/12*(.7+.3*T)+braking*.3,0,1)*clamp(temas*1.4,0,1):0,dt);
 // kovadan öne fışkıran su
 if(wet&&braking>.3&&fwd>3)for(frenAcc+=dt*260*braking*clamp(fwd/15,0,1);frenAcc>=1;frenAcc--){const k=R()<.5?-1:1,yan=k*(1.5+R()*3),ileri=fwd+3+R()*5,x=P.x-fx*1.7+rx*k*.35,z=P.z-fz*1.7+rz*k*.35;
 emit(x,waveH(x,z,t)+.25,z,fx*ileri+rx*yan,1.5+R()*3,fz*ileri+rz*yan,0,.016+R()*R()*.07)}
@@ -934,11 +1034,151 @@ const bak=Math.atan2(o.z-cam.position.z,o.x-cam.position.x),es=wx.wind*saganak()
 for(yagmurAcc+=dt*y*64;yagmurAcc>=1;yagmurAcc--){const a=bak+(R()-.5)*2.2,d=2+R()*12,x=cam.position.x+Math.cos(a)*d,z=cam.position.z+Math.sin(a)*d;if(ground(x,z)>=0)continue;
 U.carp.value[carpNo=(carpNo+1)%32].set(x,z,t);const h=waveH(x,z,t)+.08;for(let j=0;j<3;j++)emit(x,h,z,es,.6+R()*.9,0,0,.01+R()*.012)}
 if(!foot&&!air&&hiz>4)for(let i=0;i<2;i++)if(R()<y*Math.min(1,hiz/15)){const k=(R()-.5)*1.4,x=P.x+fx*1.6-fz*k,z=P.z+fz*1.6+fx*k;emit(x,waveH(x,z,t)+.35,z,vel.x*.8+(R()-.5)*2,1+R()*2,vel.z*.8+(R()-.5)*2,0,.014+R()*.016)}}
+// ---- IŞIK, GÖLGE, ISLAKLIK, YANSIMA ----
+// adalar: güneş gölgesi ve ortam kapanması bir kez hesaplanır (oyun sırasında maliyeti yok)
+for(const o of islandSnowMeshes){const g=o.mesh.geometry,p=g.attributes.position,col=g.attributes.color,d=sunDir;
+ for(let i=0;i<p.count;i++){const x=p.getX(i)+o.mesh.position.x,y=p.getY(i)+o.mesh.position.y,z=p.getZ(i)+o.mesh.position.z;
+  let k=1;for(let u=1.5;u<30;u*=1.4)if(ground(x+d.x*u,z+d.z*u)>y+d.y*u+.3){k=.66;break}
+  let ao=0;for(let j=0;j<6;j++)ao+=clamp((ground(x+Math.cos(j)*3,z+Math.sin(j)*3)-y)/4,0,1);k*=1-ao/6*.4;
+  for(let c=0;c<3;c++){const v=k*(c==2&&k<1?1.07:1);col.array[i*col.itemSize+c]*=v;if(o.base&&o.base.length==col.array.length)o.base[i*col.itemSize+c]*=v}}
+ col.needsUpdate=true;
+ // ıslak kum: dalga yalayınca koyulaşır, geri çekilince yavaşça kurur
+ const m=o.mesh.material,eski=m.onBeforeCompile;o.mesh.material.onBeforeCompile=(sh,r)=>{eski.call(m,sh,r);sh.uniforms.t=U.t;
+  sh.fragmentShader='uniform float t;\n'+sh.fragmentShader.replace('#include <opaque_fragment>',`float faz=sin(vBW.x*.21)*2.+sin(vBW.z*.17)*2.,isl=0.;
+for(int k=0;k<5;k++){float g=float(k)*.55,seviye=.1+.4*(.5+.5*sin((t-g)*1.6+faz));isl=max(isl,(1.-smoothstep(seviye-.08,seviye+.05,vBW.y))*(1.-float(k)*.17));}
+outgoingLight*=mix(vec3(1.),vec3(.52,.5,.48),isl);outgoingLight+=vec3(.16,.2,.24)*pow(isl,3.)*pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.);
+#include <opaque_fragment>`)};m.needsUpdate=true;o.mesh.receiveShadow=true}
+// jetski gerçek gölgesi (yalnız küçük bir alan)
+ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9,near:1,far:70});sun.shadow.bias=-.001;sun.shadow.normalBias=.04;scene.add(sun.target);
+// gövde: gökyüzü yansıması, ıslak parlaklık, biriken ve akan damlalar
+const crt=new T.WebGLCubeRenderTarget(64),kup=new T.CubeCamera(1,3000,crt);sky.layers.enable(2);kup.children.forEach(c=>c.layers.set(2));
+const ISLAK={value:0},AKIS={value:0},govde=new Map();
+ski.traverse(o=>{if(!o.isMesh||!o.material.isMeshPhongMaterial)return;o.castShadow=o.receiveShadow=true;let m=govde.get(o.material);
+ if(!m){m=farIsigi(o.material.clone());const eski=m.onBeforeCompile;m.specular.set(0x333333);govde.set(o.material,m)}
+ o.material=m});
+// su üstü yansıması: düşük çözünürlük, iki karede bir
+const rrt=new T.WebGLRenderTarget(384,384),ayna=new T.PerspectiveCamera(),bak=V(),gizle=[];U.refT.value=rrt.texture;let kare=0,kupT=0;
+function gorsel(dt){kare++;const acik=kal!='dusuk';sun.castShadow=acik&&!night();
+ sun.target.position.copy(P);sun.position.copy(P).addScaledVector(sunDir,30);
+ const hiz=Math.abs(vel.length()),sicrama=!air&&(hiz>8||airT>0);
+ ISLAK.value=clamp(ISLAK.value+(sicrama?dt*.5:-dt*.07)+(kBekle>0?dt*2:0)+U.rain.value*dt*.3,0,1);AKIS.value=(AKIS.value+dt*(.7+hiz*.15))%1000;
+ for(const m of govde.values()){m.shininess=60+ISLAK.value*60;m.specular.setScalar(.04+ISLAK.value*.08)}
+ const yuk=Math.max(0,P.y-waveH(P.x,P.z,t));
+ U.golge.value.set(P.x-sunDir.x/sunDir.y*yuk,P.z-sunDir.z/sunDir.y*yuk,yaw,foot||U.night.value>.5?0:.45/(1+yuk*.5));
+ 
+ if(!acik||fps>.028){U.ron.value=0;return}
+ U.ron.value=1;if(kare&1)return;
+ ayna.copy(cam);ayna.position.y=-cam.position.y;cam.getWorldDirection(bak);bak.y=-bak.y;ayna.up.set(0,1,0);ayna.lookAt(bak.add(ayna.position));ayna.updateMatrixWorld();
+ U.rmat.value.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1).multiply(ayna.projectionMatrix).multiply(ayna.matrixWorldInverse);
+ gizle.length=0;for(const o of scene.children)if(o.visible&&(o===sea||o===sky||o===dip||o.isPoints||(o.material&&o.material.transparent))){o.visible=false;gizle.push(o)}
+ const a=ren.getClearAlpha(),sm0=ren.shadowMap.autoUpdate;ren.shadowMap.autoUpdate=false;ren.setClearAlpha(0);ren.setRenderTarget(rrt);ren.render(scene,ayna);ren.setRenderTarget(null);ren.setClearAlpha(a);ren.shadowMap.autoUpdate=sm0;
+ for(const o of gizle)o.visible=true}
+function night(){return U.night.value>.5}
+// ---- GERÇEK 3B DENİZ TABANI: kum, taş, sallanan erişte ----
+const dip=new T.Group();scene.add(dip);
+const dipMat=tur=>new T.ShaderMaterial({side:T.DoubleSide,defines:{TUR:tur},uniforms:{t:U.t,lt:U.lt,night:U.night,sun:U.sun,golge:U.golge,hor:U.hor},
+vertexShader:`uniform float t;varying vec3 w,nn;varying float boy;void main(){vec4 q=vec4(position,1.);vec3 nr=normal;boy=position.y;
+#ifdef USE_INSTANCING
+q=instanceMatrix*q;nr=mat3(instanceMatrix)*nr;
+#endif
+#if TUR==2
+q.x+=sin(t*1.4+q.z*.7+q.x*.4)*.28*boy*boy;q.z+=cos(t*1.1+q.x*.6)*.18*boy*boy;
+#endif
+w=q.xyz;nn=nr;gl_Position=projectionMatrix*viewMatrix*q;}`,
+fragmentShader:`uniform float t,night;uniform vec3 lt,sun,hor;uniform vec4 golge;varying vec3 w,nn;varying float boy;
+float hs(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float no(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
+float cell(vec2 p){vec2 i=floor(p),f=fract(p);float m=1.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(float(x),float(y)),o=.5+.4*sin(t*.9+6.28*vec2(hs(i+g),hs(i+g+19.7)));m=min(m,length(g+o-f));}return m;}
+void main(){float d=max(-w.y,0.),isik=.6+.45*abs(dot(normalize(nn),sun));
+#if TUR==0
+vec3 c=mix(vec3(.66,.52,.33),vec3(.94,.83,.58),no(w.xz*.3));
+c*=1.+.14*sin(dot(w.xz,vec2(.86,.5))*6.+no(w.xz*.7)*6.);c*=.9+.2*no(w.xz*6.);
+c*=1.-.45*smoothstep(.55,.72,no(w.xz*.22+4.3));
+#elif TUR==1
+vec3 c=mix(vec3(.3,.28,.24),vec3(.66,.6,.48),no(w.xz*1.7))*isik;
+#else
+vec3 c=mix(vec3(.03,.1,.04),vec3(.3,.4,.12),clamp(boy,0.,1.));
+#endif
+vec2 cp=w.xz*.7+vec2(no(w.xz*.5+t*.4),no(w.xz*.5-t*.35))*.8;
+c+=vec3(.9,.95,.7)*pow(clamp(cell(cp),0.,1.),4.)*.4*max(sun.y*2.,0.)*(1.-night)*exp(-d*.35)*(TUR==2?.3:1.);
+vec2 g=w.xz+sun.xz/max(sun.y,.35)*d-golge.xy;c*=1.-golge.w*1.2*(1.-smoothstep(.4,2.,length(g)));
+c*=lt*mix(1.,.45,night);
+vec3 sog=exp(-d*vec3(.3,.085,.075));c=c*sog+vec3(.01,.24,.32)*lt*(1.-sog);
+gl_FragColor=vec4(mix(c,hor,smoothstep(100.,275.,length(cameraPosition.xz-w.xz))),1.);}`});
+{const kumM=dipMat(0),tasM=dipMat(1),otM=dipMat(2),taban=s=>-(.95+Math.max(s,0)*.2),o=new T.Object3D();
+ const tasG=new T.IcosahedronGeometry(1,0),otG=new T.PlaneGeometry(.16,1,1,4).translate(0,.5,0);
+ for(const[ix,iz,r]of ISL){
+  const g=new T.RingGeometry(Math.max(1,r-4),r+42,96,32).rotateX(-Math.PI/2),a=g.attributes.position;
+  for(let i=0;i<a.count;i++){const x=a.getX(i)+ix,z=a.getZ(i)+iz,sh=Math.hypot(x-ix,z-iz)-r;a.setXYZ(i,x,taban(sh)+(Math.sin(x*.45)*Math.sin(z*.38)*.25+Math.sin(x*.13+z*.19)*.35)*clamp(sh/8,0,1),z)}
+  g.computeVertexNormals();dip.add(new T.Mesh(g,kumM));
+  const tas=new T.InstancedMesh(tasG,tasM,220);
+  for(let i=0;i<220;i++){const an=R()*6.28,sh=.5+R()*R()*28,b=.08+R()*R()*R()*.9;
+   o.position.set(ix+Math.cos(an)*(r+sh),taban(sh)+b*.2,iz+Math.sin(an)*(r+sh));o.rotation.set(R()*3,R()*6,R()*3);o.scale.set(b,b*.55,b*(.7+R()*.6));o.updateMatrix();tas.setMatrixAt(i,o.matrix)}
+  const ot=new T.InstancedMesh(otG,otM,800);let mx=0,mz=0,ms=0;
+  for(let i=0;i<800;i++){if(i%25==0){const an=R()*6.28;ms=4+R()*22;mx=ix+Math.cos(an)*(r+ms);mz=iz+Math.sin(an)*(r+ms)}
+   const x=mx+(R()-.5)*3.6,z=mz+(R()-.5)*3.6,sh=Math.hypot(x-ix,z-iz)-r;
+   o.position.set(x,taban(sh)-.1,z);o.rotation.set(0,R()*6,0);o.scale.set(1,Math.min(-taban(sh)*.7,.4+R()*.9),1);o.updateMatrix();ot.setMatrixAt(i,o.matrix)}
+  dip.add(tas,ot)}}
+// ---- ÇARPIŞMA: gerçek kıyı çizgisi, kayalar, kapı şamandıraları ----
+const KN2=128,KIYILAR=ISLH.map(o=>({o,p:Array.from({length:KN2},(_,i)=>{const a=i/KN2*6.28318,c=Math.cos(a),n=Math.sin(a);let d=o.r+3;
+  while(d>1&&o.hAt(o.x+c*d,o.z+n*d)<-.3)d-=.15; // jetskinin karinasının değdiği derinlik
+  return[o.x+c*d,o.z+n*d]})}));
+// daireler: [x, z, yarıçap, üst yükseklik]
+const ENGEL=rocks.filter(q=>q[3]>.45&&q[1]+q[4]>-.1).map(q=>[q[0],q[2],(q[3]+q[5])*.45,q[1]+q[4]]);
+for(const g of gates)for(const k of[-6,6])ENGEL.push([g.position.x+k*Math.cos(g.rotation.y),g.position.z-k*Math.sin(g.rotation.y),.85,1.2]);
+let carpSes=0;
+function tepki(nx,nz,ic,a){P.x+=nx*ic;P.z+=nz*ic;const vn=vel.x*nx+vel.z*nz;if(vn>=0)return;
+ const geri=.25,kay=1-Math.min(.22,-vn*.025),tx=vel.x-nx*vn,tz=vel.z-nz*vn;
+ vel.x=tx*kay-nx*vn*geri;vel.z=tz*kay-nz*vn*geri; // yüzey boyunca kayar, hafif seker
+ wy=clamp(wy+a*(nx*Math.cos(yaw)-nz*Math.sin(yaw))*-vn*.1,-3,3); // burun/kıç teması gövdeyi döndürür
+ if(vn<-5&&t-carpSes>.6){carpSes=t;shake=Math.min(1.2,-vn/12);thud(Math.min(1,-vn/15))}}
+function adaCarp(){for(const a of[1.25,0,-1.15]){const R0=.6,nokta=()=>[P.x-Math.sin(yaw)*a,P.z-Math.cos(yaw)*a];
+ for(const{o,p}of KIYILAR){let[x,z]=nokta();if(Math.hypot(x-o.x,z-o.z)>o.r+6)continue;
+  const bas=Math.round((Math.atan2(z-o.z,x-o.x)/6.28318+1)*KN2);let en=1e9,cx=0,cz=0,nx=0,nz=0;
+  for(let k=-8;k<8;k++){const A=p[(bas+k+KN2)%KN2],B=p[(bas+k+1+KN2)%KN2],ex=B[0]-A[0],ez=B[1]-A[1],l2=ex*ex+ez*ez||1,u=clamp(((x-A[0])*ex+(z-A[1])*ez)/l2,0,1),qx=A[0]+ex*u,qz=A[1]+ez*u,d=(x-qx)**2+(z-qz)**2;
+   if(d<en){en=d;cx=qx;cz=qz;const l=Math.sqrt(l2);nx=ez/l;nz=-ex/l}} // segmentin dışa bakan normali
+  const sd=(x-cx)*nx+(z-cz)*nz,uzak=Math.sqrt(en),icte=Math.hypot(x-o.x,z-o.z)<Math.hypot(cx-o.x,cz-o.z);
+  if(icte||uzak<R0){if(!icte&&uzak>.01){nx=(x-cx)/uzak;nz=(z-cz)/uzak}tepki(nx,nz,icte?R0+Math.abs(sd):R0-uzak,a)}}
+ for(const[ex,ez,er,ust]of ENGEL){const[x,z]=nokta(),dx=x-ex,dz=z-ez,d=Math.hypot(dx,dz);if(d<er+R0&&d>.01&&P.y-.25<ust)tepki(dx/d,dz/d,er+R0-d,a)}}}
+const izSon={};
+function iz(id,x,z,yw,v,hava,i){const k=hava?0:clamp((Math.abs(v)-1)/13,0,1);BOT.set([x,z,yw,k],i*4);BOTID[i]=id;
+ const o=izSon[id]||(izSon[id]=[x,z]);if(k&&Math.hypot(x-o[0],z-o[1])>2.2){o[0]=x;o[1]=z;const n=srcNo++%NS;SAHIP[n]=id;SRC.set([x+Math.sin(yw)*1.5,z+Math.cos(yw)*1.5,t,k],n*4)}}
+// kırılan dalga: yükselir, dudağı devrilir, köpürerek çöker
+const kirMat=new T.ShaderMaterial({transparent:true,side:T.DoubleSide,uniforms:{H:{value:0},C:{value:0},A:{value:0},t:U.t,lt:U.lt},
+vertexShader:`uniform float H,C,t;varying vec2 q;void main(){q=uv;float y=(uv.x-.5)*18.,e=max(0.,1.-y*y/81.),v=uv.y,f,h;
+float hh=H*e*(1.+.12*sin(y*1.7+t*3.));
+if(v<.5){float a=v*2.;f=-4.*(1.-a);h=hh*a*a;}else{float a=(v-.5)*2.,an=a*C*e*3.7;f=hh*.6*sin(an)+a*C*hh*.6;h=hh-hh*.5*(1.-cos(an));}
+vec3 p=position;p=vec3(f,h,y);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+fragmentShader:`uniform float C,A,t;uniform vec3 lt;varying vec2 q;void main(){float n=fract(sin(dot(floor(vec2(q.x*90.,q.y*30.-t*8.)),vec2(12.9,78.2)))*43758.5);
+float kop=smoothstep(.88-C*.2,1.,q.y+n*.12);vec3 c=mix(vec3(.02,.2,.28),vec3(.2,.68,.66),smoothstep(.2,.8,q.y));c=mix(c,vec3(.95),kop)*lt;
+gl_FragColor=vec4(c,A*smoothstep(0.,.3,q.y)*smoothstep(0.,.15,q.x)*smoothstep(0.,.15,1.-q.x));}`});
+const kirGeo=new T.PlaneGeometry(1,1,40,24);let kirT=3;
+function kirAdim(dt){if((kirT-=dt)<0&&KIR.length<3){kirT=5+R()*5;const d=W[0],u=30+R()*25,y=(R()-.5)*40,x=P.x-d[0]*u-d[1]*y,z=P.z-d[1]*u+d[0]*y;
+  if(shoal(x,z)>.3){const m=new T.Mesh(kirGeo,kirMat.clone());m.material.uniforms.t=U.t;m.material.uniforms.lt=U.lt;m.frustumCulled=false;scene.add(m);KIR.push({x,z,dx:d[0],dz:d[1],age:0,h:0,m,max:(1.1+R()*.7)*clamp(AMP,.7,1.5)})}}
+ for(let i=KIR.length-1;i>=0;i--){const k=KIR[i];k.age+=dt;k.x+=k.dx*7*dt;k.z+=k.dz*7*dt;
+  const a=k.age,C=clamp((a-2.5)/2,0,1),son=clamp((a-4.8)/2.2,0,1);k.h=k.max*sm(0,2.5,a)*(1-son);
+  const u=k.m.material.uniforms;u.H.value=k.h;u.C.value=C;u.A.value=.95*(1-son*son);
+  k.m.position.set(k.x,baseW(k.x,k.z,t)-.1,k.z);k.m.rotation.y=Math.atan2(-k.dz,k.dx);
+  if(C>.6&&son<.7)for(let j=0;j<6;j++){const y=(R()-.5)*13,x=k.x+k.dx*1.3-k.dz*y,z=k.z+k.dz*1.3+k.dx*y;emit(x,waveH(x,z,t)+.2,z,k.dx*4,1+R()*3,k.dz*4,0,.03+R()*.08)}
+  if(a>7||shoal(k.x,k.z)<.2){scene.remove(k.m);k.m.material.dispose();KIR.splice(i,1)}}}
+// sualtı kabarcıkları (su yüzeyinin üstünden görünsün diye derinlik testi kapalı)
+const KN=350,kp=new Float32Array(KN*3).fill(-99),kv=Array.from({length:KN},()=>({l:0,y:0})),kg=new T.BufferGeometry();kg.setAttribute('position',new T.BufferAttribute(kp,3));
+const kbc=document.createElement('canvas');kbc.width=kbc.height=32;{const g=kbc.getContext('2d');g.strokeStyle='#fff';g.lineWidth=3;g.beginPath();g.arc(16,16,12,0,7);g.stroke();g.fillStyle='#fff';g.fillRect(9,9,5,5)}
+const kab=new T.Points(kg,new T.PointsMaterial({map:new T.CanvasTexture(kbc),size:.17,transparent:true,opacity:.55,depthWrite:false,depthTest:true,color:0xd8fbff}));kab.frustumCulled=false;kab.renderOrder=3;scene.add(kab);let kNo=0,kBekle=0;
+function kabarcik(x,z,guc,yw){const h=waveH(x,z,t);for(let n=0;n<30+guc*90;n++){const i=kNo++%KN,a=R()*3-1.8,b=(R()<.5?-1:1)*(.45+R()*.7);
+ kp.set([x-Math.sin(yw)*a+Math.cos(yw)*b,h-.2-R()*.9,z-Math.cos(yw)*a-Math.sin(yw)*b],i*3);kv[i].l=.6+R()*1.1;kv[i].y=.5+R()}}
+const sicraAsil=bigSplash;bigSplash=function(x,z,p,vx,vz,a,n){sicraAsil(x,z,p,vx,vz,a,n);if(Math.hypot(x-P.x,z-P.z)<60)kabarcik(x,z,Math.min(1,p),a)};
+function kabAdim(dt){for(let i=0;i<KN;i++){const o=kv[i];if(o.l<=0)continue;const j=i*3;o.l-=dt;kp[j]+=(R()-.5)*dt;kp[j+1]=Math.min(kp[j+1]+o.y*dt,waveH(kp[j],kp[j+2],t)+.03);if(o.l<=0)kp[j+1]=-99}kg.attributes.position.needsUpdate=true}
+function suEtki(dt,fwd){SKIP=null;iz('me',P.x,P.z,yaw,foot?0:fwd,air,0);
+ const yakin=Object.entries(remotePlayers).sort((a,b)=>Math.hypot(a[1].current.x-P.x,a[1].current.z-P.z)-Math.hypot(b[1].current.x-P.x,b[1].current.z-P.z));
+ for(let i=1;i<4;i++){const e=yakin[i-1];if(e){const c=e[1].current;iz(e[0],c.x,c.z,c.yaw,e[1].fwd,c.y>.22,i)}else{BOT[i*4+3]=0;BOTID[i]=null}}
+ kirAdim(dt);kabAdim(dt)}
 function loop(now){requestAnimationFrame(loop);const dt=clamp((now-last)/1000,.001,.033);last=now;if(paused){syncMe();ren.render(scene,cam);return}
 t+=dt;U.t.value=t;
 const fwd=foot?walkStep(dt):step(dt);
 islButton();
-syncMe();updateRemotes(dt);
+syncMe();SKIP=null;updateRemotes(dt);suEtki(dt,foot?0:fwd);
 // yavaş cihazda çözünürlüğü düşür
 fps=lerp(fps,dt,.03);if((fpsT+=dt)>2){const K2=KAL[kal],top=Math.min(devicePixelRatio,K2.max,Math.sqrt(K2.px/(innerWidth*innerHeight))),low=Math.min(K2.min,top);let nr=Math.min(ratio,top);
 if(fps>.022){if(nr>low)nr=Math.max(low,nr-.2);else Q=Math.max(K2.q*.5,Q-.15);good=-4}
@@ -964,7 +1204,7 @@ const to=g.position,ang=Math.atan2(-(to.x-P.x),-(to.z-P.z))-yaw,a=Math.atan2(Mat
 $('spd').textContent=Math.round(vel.length()*3.6);
 $('info').innerHTML=`Kapı ${gate+1}/8 ${a>.35?'◀':a<-.35?'▶':'▲'} ${Math.round(Math.hypot(to.x-P.x,to.z-P.z))} m<br>Tur ${laps+1} · ${lapT.toFixed(1)} sn${best?'<br>En iyi '+best.toFixed(1)+' sn':''}<br>Online ${onlineCount}`;
 if(foot)$('info').innerHTML=`Jetski ${Math.round(Math.hypot(foot.p.x-P.x,foot.p.z-P.z))} m<br>Online ${onlineCount}`;
-ren.render(scene,cam)}
+gorsel(dt);ren.render(scene,cam)}
 // ilk konum yayınla (P/yaw hazır olduktan sonra)
 setTimeout(()=>syncMe(true),500);
 function setKalite(k){const o=KAL[k],yeni=k!=kal;kal=k;try{localStorage.setItem('egeKalite',k)}catch(e){}
