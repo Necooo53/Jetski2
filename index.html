@@ -909,7 +909,7 @@ for(let n=0;n<80&&i.hAt(px,pz)<.15;n++){px+=ex*.25;pz+=ez*.25}
 const h=i.hAt(px,pz);if(!yedek)yedek=[px,pz];
 if(h>=.15&&[[.7,0],[-.7,0],[0,.7],[0,-.7]].every(([u,v])=>Math.abs(i.hAt(px+u,pz+v)-h)<.7)&&!engeller(px,pz).some(([ox,oz,or])=>Math.hypot(px-ox,pz-oz)<or+.2)&&!i.houses.some(([hx,hz])=>Math.hypot(px-hx,pz-hz)<2.4)){x=px;z=pz;break}}
 if(x===undefined)[x,z]=yedek;
-foot={p:V(x,i.hAt(x,z),z),yaw:Math.atan2(-dx,-dz),g:makeWalker(isFemale)};vel.set(0,0,0);vy=0;wp=wr=wy=0;ventHold=ventT=ventCd=0;plane=braking=0;bucket.rotation.x=-1.6;jet=1;surge=dry=0;air=false;airT=0;L.x=L.y=0;
+foot={p:V(x,i.hAt(x,z),z),yaw:Math.atan2(-dx,-dz),g:makeWalker(isFemale)};vel.set(0,0,0);vy=0;wp=wr=wy=0;kayma=kaygan=hava=ruzYan=0;ventHold=ventT=ventCd=0;plane=braking=0;bucket.rotation.x=-1.6;jet=1;surge=dry=0;air=false;airT=0;L.x=L.y=0;
 $('gas').textContent='İleri';$('brk').textContent='Geri'}
 function getOn(){atYuruyen(foot.g);foot=null;L.x=L.y=0;$('gas').textContent='Gaz';$('brk').textContent='Fren'}
 $('isl').onclick=()=>{if(foot){if($('isl').style.display!='none')getOn()}else{const i=shore();if(i)getOff(i)}};
@@ -978,16 +978,18 @@ let maxD=-9,hit=0,noseD=0,islak=0;
 for(let j=0;j<n;j++){let F=-12,Tp=0,Tr=0,wet=0;
 HULL.forEach(([a,b,w],i)=>{const[h,hv]=water[i],d=h-(P.y+a*Math.sin(pitch)+b*Math.sin(roll)),q=clamp((d+.12)/.12,0,1),vp=vy+a*wp+b*wr;
 if(j==0){maxD=Math.max(maxD,d);if(q>0)hit=Math.max(hit,hv-vp);if(!i)noseD=d}
-const f=w*q*Math.max(0,12+clamp(d,0,1.5)*38-(vp-hv)*5);// çarpma: nokta suya hızlı girerken yüzeyde hızın karesiyle ek tepki
+const f=w*q*Math.max(0,12+clamp(d,0,1.5)*40-(vp-hv)*(vp<hv?5.5:2.3)); // çıkarken az sönüm: suya yapışmaz
+ const rampa=q*w*Math.min(14,Math.max(0,hv-1.2)*Math.max(0,fwd-10)*.28); // kısa dik dalga fırlatır// çarpma: nokta suya hızlı girerken yüzeyde hızın karesiyle ek tepki
  const giris=hv-vp,carp=giris>1.2?w*Math.min(45,1.6*giris*giris)*q*(1-clamp(d/.3,0,1)):0;
  if(!j&&giris>3.5&&q>0&&d<.25){const x=P.x+fx*a+rx*b,z=P.z+fz*a+rz*b,yan=Math.sign(b)||(R()<.5?-1:1);
   for(let e=0;e<6;e++)emit(x,h+.08,z,rx*yan*(1+R()*3)+vel.x*.5,1+R()*giris*.5,rz*yan*(1+R()*3)+vel.z*.5,0,.02+R()*.05)}
- const g=f+carp;F+=g;Tp+=g*(a-A0);Tr+=g*b;wet+=w*q});
+ const g=f+carp+rampa;F+=g;Tp+=g*(a-A0);Tr+=g*b;wet+=w*q});
 // sürücü: gazda burnu kaldırır, virajda yatar; havada hafif dengeler
-Tp=Tp/1.1+wet*gas*(2.2*clamp(1-fwd/20,.3,1)+4*plane*(1-plane))-wet*braking*(fwd>1?3.5*clamp(fwd/10,0,1):.7)+(1-wet)*((clamp(vy*.03,-.25,.2)-pitch)*2.5-wp*.6);
-Tr=Tr/.27+wet*lean*22+(1-wet)*((lean-roll)*4-wr*1.5);
-F+=wet*(plane*3-(1-plane)*2.2); // kayma kaldırışı / gömülme
+Tp=Tp/1.1+wet*gas*(2.2*clamp(1-fwd/20,.3,1)+4*plane*(1-plane))-wet*braking*(fwd>1?3.5*clamp(fwd/10,0,1):.7)+(1-wet)*((clamp(vy*.03,-.25,.2)-pitch)*1.3-wp*.35);
+Tr=Tr/.27+wet*lean*22+(1-wet)*((lean-roll)*1.2-wr*.7);
+F+=wet*(plane*3.4-(1-plane)*3.2); // kayma kaldırışı / gömülme
 Tp-=wet*wp*1.2;Tr-=wet*wr*1.4; // suda çırpınma sönümü
+Tr-=ruzYan*1.3; // yan rüzgâr yatırır
 Tr-=CG.l*6+(YOLCU?CG.l2*4.5:0);          // yana verilen ağırlık gövdeyi yatırır
 Tp-=CG.u*(wet?13:7)+(YOLCU?CG.u2*8:0);    // öne yük burnu indirir, geriye yük kıçı çökertir
 Tp+=SR.a*.8;if(YOLCU){Tp+=wet*1.4;F-=wet*1.6} // arkadaki yolcunun ağırlığı // sürücünün ağırlık merkezi gövdeyi yatırır
@@ -1006,6 +1008,8 @@ const F={kutle:380,motor:6500,dumen:1900,   // jetski+sürücü, su jeti itişi,
 let batik=1,surf=0;
 // temas: ıslak gövde oranı (0..1). hal: 0 = gövde suyu kesiyor, 1 = kısmen dışarıda, 2 = tamamen havada
 let temas=1,hal=0,sersem=0;
+// savrulma belleği, iniş sonrası kayganlık, su girişindeki hava, karaya oturma, yan rüzgâr
+let sLag=0,kayma=0,kaygan=0,hava=0,gazOnce=0,birakT=9,oturma=0,oturdu=false,ruzYan=0;
 function step(dt){SKIP='me';const r=stepAsil(dt);SKIP=null;return r}
 function stepAsil(dt){
 const s=clamp((C.useTilt?C.tilt:C.steer)+(K.KeyD||K.ArrowRight?1:0)-(K.KeyA||K.ArrowLeft?1:0),-1,1);
@@ -1014,16 +1018,20 @@ let fx=-Math.sin(yaw),fz=-Math.cos(yaw),rx=-fz,rz=fx;
 let fwd=vel.x*fx+vel.z*fz,side=vel.x*rx+vel.z*rz;
 const wet=!air;
 // su jeti: itki yalnızca gaz varken ve alttaki su girişi sudayken üretilir
-// hava yutma: sert dönüş .3 sn sürerse .35 sn boşa döner, ardından 2 sn bekleme (kare hızından bağımsız)
-ventT=Math.max(0,ventT-dt);ventCd=Math.max(0,ventCd-dt);ventHold=Math.abs(s)>.85&&fwd>19&&gas&&!air?ventHold+dt:0;
-if(ventHold>.3&&!ventCd){ventT=.35;ventCd=2.35;ventHold=0}
-const vent=ventT>0;
-const grip=(vent?jet*.3:jet)*(sersem>0?.5:1),T=gas*grip,rev=brk&&fwd<1?.5*grip:0,v01=clamp(Math.abs(fwd)/14,0,1);
+// hava yutma birikimlidir: sert dönüş, savrulma, açıkta kalan giriş, yüksek trim, kalkış yükü, ani gaz kes-aç
+if(gas&&!gazOnce){if(Math.abs(fwd)<3)hava+=.25;else if(birakT<.6&&fwd>10)hava+=.4}
+birakT=gas?0:birakT+dt;gazOnce=gas;
+if(gas&&!air)hava+=dt*(Math.max(0,Math.abs(s)-.6)*2.2*sm(12,22,fwd)+slip*.6+Math.max(0,.5-temas)*3.5+Math.max(0,pitch-.2)*4*sm(8,16,fwd));
+hava=clamp(hava-dt*(gas?.9:2.5),0,.8);
+const vent=hava>.3,emis=1-.55*sm(.25,.65,hava);
+const grip=jet*emis*(sersem>0?.5:1),T=gas*grip,rev=brk&&fwd<1?.5*grip:0,v01=clamp(Math.abs(fwd)/14,0,1);
 if(grip<.3)dry+=dt;else{if(dry>.15&&gas){surge=.35;shake=Math.max(shake,.35)}dry=0}
 surge=Math.max(0,surge-dt);
 // dönüş nozuldan gelir: gaz yoksa jetski neredeyse düz kayar
 // açısal momentum: wy açısal hız; torklar ataletle ivmeye, ivme hıza dönüşür
 const I=F.atalet,geriYon=fwd<-.5?-1:1;
+sLag=lerp(sLag,s,1-Math.exp(-dt*3.5));
+kaygan=Math.max(0,kaygan-dt);const buz=clamp(kaygan/1.6,0,1); // 1 = tutuş yok
 let tork=0,sonum=.15;
 if(wet){
  const nozulT=s*T*F.dumen*F.kol*(1-.45*braking*(fwd>.3?1:0))*(1+.15*bank), // fren kovası itişi böler
@@ -1032,15 +1040,23 @@ if(wet){
   +F.omurga*side*clamp(fwd/14,-.3,1)*(1-slip)        // omurga
   +Math.sign(wy)*slip*1.4*I;                          // kıç savrulması
  sonum=lerp(F.sonum[0],F.sonum[1],plane)*(1+.6*braking)*batik*(1-.3*slip)*lerp(.45,1,temas);
-}else tork=s*.25*I; // havada yalnız sürücünün ağırlığı
+}else tork=s*.06*I; // havada dönüş neredeyse yok
 wy=clamp((wy+tork/I*dt)*Math.exp(-sonum*dt),-3,3);yaw-=wy*dt;
  // kıç dışa savrulur, burun içe döner
 // planing: ~27 km/sa üstünde gövde su üstüne çıkar, sürtünme azalır
-plane=lerp(plane,sm(5,9.5,Math.abs(fwd)),1-Math.exp(-dt*3));braking=lerp(braking,brk,1-Math.exp(-dt*9));
+{const h=sm(6.2,8.8,Math.abs(fwd));plane=lerp(plane,h,1-Math.exp(-dt*(h>plane?6:4.5)))}braking=lerp(braking,brk,1-Math.exp(-dt*9));
 // omurga tutuşu: içe yatış kenarı suya saplar; yatış yetmezse kıç savrulur
 const fwx=-Math.sin(yaw),fwz=-Math.cos(yaw),wroll=Math.atan2(waveH(P.x-fwz*.8,P.z+fwx*.8,t)-waveH(P.x+fwz*.8,P.z-fwx*.8,t),1.6);
-bank=clamp(-(roll-wroll)*Math.sign(s)/.4,0,1);const demand=Math.abs(wy*fwd)/36;slip=plane*clamp((demand-bank-.25)*2.5,0,1)*clamp((fwd-14)/5,0,1);
-const keel=lerp(2.3,5+9*bank,plane)*(1-slip)+2*slip;
+bank=clamp(-(roll-wroll)*Math.sign(s)/.4,0,1);const demand=Math.abs(wy*fwd)/36;
+// kıç kayması: ani dümen kırma, yatışın yetmemesi ya da hızda fren+dümen; hızlı başlar, yavaş toparlar
+const ani=clamp((Math.abs(s-sLag)-.25)*2,0,1)*sm(13,21,fwd),
+ frenli=braking*Math.abs(s)*sm(8,16,fwd),
+ asiri=clamp((demand-bank*.6-.3)*2,0,1)*sm(14,21,fwd);
+const hedefKayma=wet?plane*Math.max(ani,frenli,asiri,Math.abs(s)>.85?.35*sm(19,25,fwd):0):0;
+kayma=lerp(kayma,hedefKayma,1-Math.exp(-dt*(hedefKayma>kayma?9:1.6)));slip=kayma;
+if(wet){const y=Math.sign(s)||Math.sign(wy);wy=clamp(wy+y*(slip*.3*Math.abs(s)+frenli*.8)*dt,-2.1,2.1)} // oversteer
+if(wet){const aci=Math.abs(side)/(Math.abs(fwd)+3);wy*=Math.exp(-dt*5*Math.max(0,aci-.35))} // kayma açısı büyüyünce dönüş kesilir, fırıldak olmaz
+const keel=(lerp(2.3,5+9*bank,plane)*(1-slip)+2.2*slip)*(1-.6*buz);
 nozul.rotation.z=-s*.38; // nozul dümenle döner, itkinin bir kısmı yana gider
 windNow=lerp(windNow,wx.wind||0,1-Math.exp(-dt*.5));
 {const a=Math.atan2(-W[0][1],-W[0][0])+.35*Math.sin(t*.021)+.15*Math.sin(t*.057);ruzX=Math.cos(a);ruzZ=Math.sin(a);U.esinti.value=windNow}
@@ -1048,6 +1064,9 @@ const m=F.kutle+(YOLCU?65:0),sl=waveSlope(P.x,P.z,t),flow=waterFlow(P.x,P.z,t);
 // rüzgâr ve dalga eğimi dünya yönünde; gövde eksenlerine ayrılır
 const ruzgar=windNow*(.75+.25*Math.sin(t*.9)+.15*Math.sin(t*2.3))*(air?.12:.07)*shoal(P.x,P.z)*m;
 const egim=wet?m*(F.egim+windNow*.15):0,Wx=ruzgar*ruzX-clamp(sl.x,-.6,.6)*egim,Wz=ruzgar*ruzZ-clamp(sl.z,-.6,.6)*egim;
+const yanR=ruzgar*(ruzX*rx+ruzZ*rz)/m,sert=sm(4,14,windNow);
+ruzYan=lerp(ruzYan,yanR*(1+.45*sert*Math.sin(t*1.9)*Math.sin(t*.63)),1-Math.exp(-dt*3)); // sağanaklı yan itme
+if(wet){side+=ruzYan*.85*dt;wy=clamp(wy+ruzYan*.11*sert*dt,-3,3)}else side+=ruzYan*.6*dt;
 const itis=wet?T*F.motor*(1+surge*1.8)*(1-.14*Math.abs(s)):0;
 const fren=wet&&fwd>.3?braking*(8+Math.min(fwd,20)*.5)*(.3+.7*grip)*m:0,geri=wet&&rev&&fwd<=.3?5*rev*braking*m:0;
 const egimF=sl.x*fx+sl.z*fz; // eksi: burun aşağı yokuş
@@ -1061,9 +1080,14 @@ if(wet){ // su direnci: hız büyüdükçe karesel terim baskınlaşır (kararl�
 const c1=lerp(F.surtunme[0],F.surtunme[1],plane)*batik*lerp(.5,1,temas),c2=lerp(F.direnc[0],F.direnc[1],plane)*batik*lerp(.5,1,temas);
 fwd/=1+(c1+c2*Math.abs(fwd))*(1+Math.abs(s)*.12)/m*dt;
 const once=Math.abs(side);side/=1+(keel*lerp(.35,.85,temas)*(1-.28*U.rain.value)+.3*once)*dt; // yan kayma direnci
-if(fwd>0)fwd+=(once-Math.abs(side))*.35*plane*bank*(1-slip); // oyuk virajda hız korunur
+if(fwd>0)fwd+=(once-Math.abs(side))*plane*(.35*bank*(1-slip)+.3); // savrulurken hız tümden ölmez // oyuk virajda hız korunur
 }else{fwd/=1+.03*dt}
 fwd=clamp(fwd,-3.5,28);
+{const d=kiyi(P.x,P.z);oturma=wet&&d<3?(1-yumusak(.3,3,d))*(1-.7*kayaMi(P.x,P.z)):0;
+if(oturma>.5){if(!oturdu){oturdu=true;const v=Math.hypot(fwd,side);if(v>3){shake=Math.min(1,v/14);SR.cv-=Math.min(2,v*.14);wp-=Math.min(1,v*.07);fwd*=.62;thud(Math.min(.8,v/18))}}}else if(oturma<.15)oturdu=false;
+if(oturma){const surt=(rev?.6:2.6)*oturma*dt; // kum sürtünmesi: sabit frenleme
+fwd-=Math.sign(fwd)*Math.min(Math.abs(fwd),surt);side-=Math.sign(side)*Math.min(Math.abs(side),surt*2);fwd/=1+oturma*1.4*dt*sm(2,8,Math.abs(fwd));wy*=Math.exp(-oturma*2.5*dt);
+if(fwd>0)fwd-=(itis/m)*.45*oturma*dt;if(Math.abs(fwd)>1.5)shake=Math.max(shake,.18*oturma)}}
 vel.x=fx*fwd+rx*side;vel.z=fz*fwd+rz*side;
 if(wet&&Math.abs(fwd)>4)izSarsinti(dt,fwd);
 P.x+=(vel.x+(wet?flow.x:0))*dt;P.z+=(vel.z+(wet?flow.z:0))*dt;
@@ -1073,6 +1097,7 @@ const B=buoyancy(dt,fx,fz,s,gas,fwd),h=B.h;batik=clamp(1+B.maxD*.6,.7,1.35); // 
 if(B.maxD>-.08){const jumped=jumpT>.18;jumpT=0;if(jumped){const pow=clamp(B.hit/6,.3,1.3),nose=clamp(noseIn*2,0,1);
 SR.cv-=pow*2.6;vy=B.hv+clamp(B.hit,0,9)*.16;wp*=.6;wr*=.6;vel.multiplyScalar(1-Math.min(.28,pow*(.09+.15*nose)));
 const yamuk=clamp(Math.abs(roll-wroll)*1.6+nose,0,1),sertlik=(1+Math.max(0,AMP-1)*.15)*(1+.5*yamuk); // yan ya da burun üstü iniş daha sert
+if(pow>.4){kaygan=Math.max(kaygan,clamp(pow*(.7+2.4*yamuk),0,3));wy+=(R()-.5)*yamuk*pow*1.2}
 if(pow*sertlik>.95){sersem=.25+.35*yamuk;vel.multiplyScalar(1-.12*yamuk)}bigSplash(P.x,P.z,pow*sertlik,vel.x,vel.z,yaw,nose);shake=Math.min(1.6,pow*sertlik);thud(pow)}}
 if(B.noseD>.45)vel.multiplyScalar(Math.exp(-Math.min(B.noseD-.45,.6)*.45*dt)); // dalgaya gömülen burun frenler
 if(P.y<h-.9){P.y=h-.9;vy=Math.max(vy,B.hv)}
@@ -1386,10 +1411,13 @@ const ENGEL=rocks.filter(q=>q[3]>.45&&q[1]+q[4]>-.1).map(q=>[q[0],q[2],(q[3]+q[5
 for(const g of gates)for(const k of[-6,6])ENGEL.push([g.position.x+k*Math.cos(g.rotation.y),g.position.z-k*Math.sin(g.rotation.y),.85,1.2]);
 let carpSes=0;
 function tepki(nx,nz,ic,a){P.x+=nx*ic;P.z+=nz*ic;const vn=vel.x*nx+vel.z*nz;if(vn>=0)return;
- const geri=.25,kay=1-Math.min(.22,-vn*.025),tx=vel.x-nx*vn,tz=vel.z-nz*vn;
- vel.x=tx*kay-nx*vn*geri;vel.z=tz*kay-nz*vn*geri; // yüzey boyunca kayar, hafif seker
- wy=clamp(wy+a*(nx*Math.cos(yaw)-nz*Math.sin(yaw))*-vn*.1,-3,3); // burun/kıç teması gövdeyi döndürür
- if(vn<-5&&t-carpSes>.6){carpSes=t;shake=Math.min(1.2,-vn/12);thud(Math.min(1,-vn/15))}}
+const kaya=kayaMi(P.x,P.z)>.5,hiz=-vn,
+ geri=hiz<2?0:kaya?Math.min(.2,.06+hiz*.012):.04, // kaya az seker, kum sekmez
+ kay=1-Math.min(kaya?.4:.2,hiz*(kaya?.04:.025)),tx=vel.x-nx*vn,tz=vel.z-nz*vn;
+vel.x=tx*kay+nx*hiz*geri;vel.z=tz*kay+nz*hiz*geri;
+wy=clamp(wy+a*(nx*Math.cos(yaw)-nz*Math.sin(yaw))*hiz*(kaya?.13:.07),-3,3); // burun/kıç teması gövdeyi döndürür
+if(hiz>4&&t-carpSes>.6){carpSes=t;const g=Math.min(1,hiz/15);shake=Math.min(1.3,hiz/(kaya?10:16));thud(g);SR.cv-=g*2.2;
+if(kaya){wp+=(a>0?1:-1)*g*1.1;wr+=(R()-.5)*g*2.4;vy+=g*1.6;sersem=Math.max(sersem,.6*g);kaygan=Math.max(kaygan,1.2*g)}}}
 function adaCarp(){for(const a of[1.25,0,-1.15]){const R0=.6,nokta=()=>[P.x-Math.sin(yaw)*a,P.z-Math.cos(yaw)*a];
  for(const{o,p}of KIYILAR){let[x,z]=nokta();if(Math.hypot(x-o.x,z-o.z)>o.r*1.5+4)continue;
   const bas=Math.round((Math.atan2(z-o.z,x-o.x)/6.28318+1)*KN2);let en=1e9,cx=0,cz=0,nx=0,nz=0;
