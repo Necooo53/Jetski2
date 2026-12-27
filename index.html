@@ -40,7 +40,7 @@ body.sine #ayar{display:none}
 #dirBadge.on{display:block}
 body.sine #dirBadge{display:none}
 </style></head><body>
-<button id="ayar" aria-label="Ayarlar">⚙️</button><div id="menu"><div><b>Oyun durdu · Yön kontrolü</b><button id="mJoy">🕹️ Yön çubuğu</button><button id="mWheel">📱 Direksiyon (telefonu yatır)</button><small id="mMsg"></small><small>Grafik kalitesi</small><span style="display:flex;gap:6px"><button data-k="dusuk" style="flex:1">Düşük</button><button data-k="orta" style="flex:1">Orta</button><button data-k="yuksek" style="flex:1">Yüksek</button></span><button id="mGo">▶ Devam et</button></div></div>
+<button id="ayar" aria-label="Ayarlar">⚙️</button><div id="menu"><div><b>Oyun durdu · Yön kontrolü</b><button id="mJoy">🕹️ Yön çubuğu</button><button id="mWheel">📱 Direksiyon (telefonu yatır)</button><small id="mMsg"></small><small>Grafik kalitesi</small><span style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><button data-k="dusuk" style="flex:1">Düşük</button><button data-k="orta" style="flex:1">Orta</button><button data-k="ortayuksek" style="flex:1">Orta-Yüksek</button><button data-k="yuksek" style="flex:1">Yüksek</button></span><button id="mGo">▶ Devam et</button></div></div>
 <div id="hud"><div id="spd">0</div>km/sa<div id="info"></div><div id="def"></div></div>
 <div id="tools"><button id="snd">Ses: açık</button><button id="view">Kamera</button><button id="dirBtn">Yönetmen</button><button id="char">Karakter: Erkek</button><button id="yolcu">Yolcu: yok</button></div>
 <div id="times"><button data-v="sabah">Sabah</button><button data-v="ogle" class="on">Öğle</button><button data-v="aksam">Günbatımı</button><button data-v="gece">Gece</button></div>
@@ -250,6 +250,7 @@ return h;}`;
 const KAL={
  dusuk:{sn:8000,uzak:30,max:.8,min:.55,px:5e5,q:.25,sea:48,rip:1,caus:0,lace:0,oct:1,shadow:0,ref:0,rain:280,snow:400,dip:0},
  orta:{sn:8000,uzak:30,max:1,min:.66,px:9e5,q:.5,sea:80,rip:32,caus:0,lace:17,oct:2,shadow:0,ref:0,rain:600,snow:900,dip:1},
+ ortayuksek:{sn:9500,uzak:45,max:1.3,min:.78,px:1.5e6,q:.68,sea:96,rip:65,caus:50,lace:42,oct:2,shadow:0,ref:1,rain:850,snow:1250,dip:1},
  yuksek:{sn:11000,uzak:60,max:1.6,min:.9,px:2.4e6,q:.85,sea:110,rip:100,caus:100,lace:70,oct:3,shadow:1,ref:1,rain:1100,snow:1600,dip:1}
 };
 const isMobile=/Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&Math.min(screen.width,screen.height)<900);
@@ -1687,7 +1688,7 @@ AYAK.forEach((a,k)=>{if(a.om>0){a.om-=dt/(a.y<.4?9:30/(1+ruz*.12));const f0=kiyi
 const b=clamp(a.om*3,0,1);izO.position.set(a.x||0,(a.y||0)+.03,a.z||0);izO.rotation.y=a.yaw||0;izO.scale.set(.1*b,1,.19*b);izO.updateMatrix();izM.setMatrixAt(k,izO.matrix);
 if(a.isl||!b)izO.scale.set(0,0,0);izO.updateMatrix();kenarM.setMatrixAt(k,izO.matrix)});kenarM.instanceMatrix.needsUpdate=true;
 izM.instanceMatrix.needsUpdate=true;
-const es=ruz*saganak(),say=kal=='dusuk'?0:Math.round((kal=='orta'?50:KUM_N)*clamp((es-3)/8,.25,1));kumPts.visible=say>0&&es>4&&U.rain.value<.6;if(!kumPts.visible)return;
+const es=ruz*saganak(),say=kal=='dusuk'?0:Math.round((kal=='orta'?50:kal=='ortayuksek'?85:KUM_N)*clamp((es-3)/8,.25,1));kumPts.visible=say>0&&es>4&&U.rain.value<.6;if(!kumPts.visible)return;
 for(let i=0;i<say;i++){const j=i*3;if((kumV[i]-=dt)<=0){const x=cam.position.x+(R()-.5)*36,z=cam.position.z+(R()-.5)*36,y=ground(x,z),uygun=y>.4&&y<1.35;
 kumP[j]=x;kumP[j+1]=uygun?y+.05+R()*R()*.35:-99;kumP[j+2]=z;kumV[i]=.3+R()*.8}else{kumP[j]+=es*.55*ruzX*dt;kumP[j+2]+=es*.55*ruzZ*dt+Math.sin(t*5+i)*.5*dt}}
 kumG.setDrawRange(0,say);kumG.attributes.position.needsUpdate=true}
